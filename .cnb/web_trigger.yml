@@ -1,0 +1,12 @@
+branch:
+  - reg: ^master$
+    buttons:
+      - name: 构建安卓
+        description: ARM64 未签名 APK
+        event: web_trigger_android
+      - name: 构建 Linux
+        description: x64 客户端压缩包
+        event: web_trigger_linux
+      - name: 构建 Windows
+        description: 需要组织的 Windows 构建节点
+        event: web_trigger_windows

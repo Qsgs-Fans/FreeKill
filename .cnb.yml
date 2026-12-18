@@ -1,0 +1,58 @@
+master:
+  push:
+    - &linux
+      name: Linux x64
+      ifModify: ['.cnb.yml', '.cnb/build.sh', 'CMakeLists.txt', 'src/**', 'include']
+      runner:
+        cpus: 8
+      git:
+        submodules: false
+      docker:
+        image: ubuntu:24.04
+      stages:
+        - name: 编译并验证 Linux 客户端
+          script: bash .cnb/build.sh linux-x64
+        - &upload
+          name: 保存构建产物
+          image: ghcr.io/oras-project/oras:v1.3.0
+          script: |
+            set -eu
+            version=$(cat build-version)
+            platform=$(cat build-platform)
+            cd dist
+            sha256sum FreeKill-* > SHA256SUMS
+            echo "$CNB_TOKEN" | oras push -u cnb --password-stdin \
+              "oci.cnb.cool/${CNB_REPO_SLUG_LOWERCASE}/${platform}:${version}-${CNB_COMMIT_SHORT}" FreeKill-* SHA256SUMS
+    - &android
+      name: Android arm64
+      ifModify: ['.cnb.yml', '.cnb/build.sh', 'CMakeLists.txt', 'src/**', 'include', 'android/**']
+      runner:
+        cpus: 8
+      git:
+        submodules: false
+      docker:
+        image: ubuntu:24.04
+      stages:
+        - name: 编译并验证未签名 APK
+          script: bash .cnb/build.sh android-arm64
+        - *upload
+
+  web_trigger_android:
+    - *android
+  web_trigger_linux:
+    - *linux
+  web_trigger_windows:
+    - name: Windows x64
+      runner:
+        namespace: group
+        tags: [windows]
+      git:
+        submodules: true
+      stages:
+        - name: 编译并打包 Windows 客户端
+          script: pwsh -NoProfile -File .cnb/windows.ps1
+
+'v*':
+  tag_push:
+    - *linux
+    - *android

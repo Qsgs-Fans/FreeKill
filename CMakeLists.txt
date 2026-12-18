@@ -6,7 +6,7 @@
 
 cmake_minimum_required(VERSION 3.22)
 
-project(FreeKill VERSION 0.5.25)
+project(FreeKill VERSION 0.5.26)
 add_definitions(-DFK_VERSION=\"${CMAKE_PROJECT_VERSION}\")
 
 find_package(Qt6 REQUIRED COMPONENTS
@@ -24,8 +24,10 @@ if (NOT DEFINED FK_SERVER_ONLY)
     QuickControls2
     Concurrent
     ShaderTools
-    LinguistTools
   )
+  if (NOT ANDROID)
+    find_package(Qt6 REQUIRED COMPONENTS LinguistTools)
+  endif()
 else ()
   add_definitions(-DFK_SERVER_ONLY)
 endif()
@@ -68,7 +70,7 @@ endif ()
 qt_add_executable(FreeKill)
 link_directories(${LIBGIT2_LIBRARY_DIRS})
 
-if (NOT DEFINED FK_SERVER_ONLY)
+if (NOT DEFINED FK_SERVER_ONLY AND NOT ANDROID)
   qt_add_translations(FreeKill
     TS_FILES lang/zh_CN.ts
     QM_FILES_OUTPUT_VARIABLE zh_CN.qm
@@ -86,7 +88,7 @@ add_custom_command(
   POST_BUILD
   COMMENT "Generating version file fk_ver"
   COMMAND echo ${CMAKE_PROJECT_VERSION} > ${PROJECT_SOURCE_DIR}/fk_ver
-  COMMAND ${PROJECT_SOURCE_DIR}/genfkver.sh
+  COMMAND sh "${PROJECT_SOURCE_DIR}/genfkver.sh"
 )
 
 if (NOT DEFINED FK_SERVER_ONLY)

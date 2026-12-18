@@ -19,14 +19,19 @@ cp -r ../lua assets/res
 cp -r ../ltk assets/res
 cp -r ../LunarLtk assets/res
 # TODO: Windows hosts machine
-cp -r /etc/ca-certificates/extracted/cadir assets/res/certs
+if [ -d /etc/ca-certificates/extracted/cadir ]; then
+  cp -r /etc/ca-certificates/extracted/cadir assets/res/certs
+else
+  mkdir -p assets/res/certs
+  cp /usr/share/ca-certificates/mozilla/*.crt assets/res/certs/
+fi
 chmod 644 assets/res/certs/*
 mkdir assets/res/packages
 cp -r ../packages/standard assets/res/packages
 cp -r ../packages/standard_cards assets/res/packages
 cp -r ../packages/maneuvering assets/res/packages
 cp -r ../packages/test assets/res/packages
-rm assets/res/packages/test/test.lua
+rm -f assets/res/packages/test/test.lua
 cp ../packages/*.sql assets/res/packages
 cp -r ../Fk assets/res
 mkdir assets/res/server
@@ -41,7 +46,7 @@ cp ../fk_ver assets/res
 cp ../waiting_tips.txt assets/res
 
 # Due to Qt Android's bug, we need make sure every directory has a subfile (not subdir)
-function fixDir() {
+fixDir() {
   cd $1
   hasSubfile=false
   for f in $(ls); do
