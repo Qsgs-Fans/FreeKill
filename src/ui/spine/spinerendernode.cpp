@@ -143,6 +143,8 @@ SpineRenderNode::SpineRenderNode(QQuickWindow *window)
 
 SpineRenderNode::~SpineRenderNode()
 {
+    // 普通换肤销毁节点时，场景图不一定先调用 releaseResources()。
+    releaseResources();
     delete d;
 }
 

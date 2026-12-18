@@ -385,10 +385,11 @@ int sp38AnimationState_apply (sp38AnimationState* self, sp38Skeleton* skeleton) 
 		timelines = current->animation->timelines;
 		if ((i == 0 && mix == 1) || blend == SP_MIX_BLEND_ADD) {
 			for (ii = 0; ii < timelineCount; ii++) {
+				timeline = timelines[ii];
 			    if (timeline->type == SP_TIMELINE_ATTACHMENT) {
                     _sp38AnimationState_applyAttachmentTimeline(self, timeline, skeleton, animationTime, blend, -1);
 			    } else {
-                    sp38Timeline_apply(timelines[ii], skeleton, animationLast, animationTime, internal->events,
+                    sp38Timeline_apply(timeline, skeleton, animationLast, animationTime, internal->events,
                                      &internal->eventsCount, mix, blend, SP_MIX_DIRECTION_IN);
                 }
             }

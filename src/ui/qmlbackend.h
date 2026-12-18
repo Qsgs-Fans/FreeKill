@@ -23,6 +23,7 @@ public:
   static Q_INVOKABLE bool isDir(const QString &file);
 
   // only used in qml
+  static Q_INVOKABLE bool supportsSpine42Sequences() { return true; }
   static Q_INVOKABLE QJsonObject readJsonObjectFromFile(const QString &file);
 
   // 在根目录 assets 目录内读写文件（路径被限制在 assets 目录内，禁止越界）

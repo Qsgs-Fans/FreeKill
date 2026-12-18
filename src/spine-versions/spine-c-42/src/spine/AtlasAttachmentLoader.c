@@ -33,7 +33,8 @@
 
 static int /*bool*/ loadSequence(sp42Atlas *atlas, const char *basePath, sp42Sequence *sequence) {
 	sp42TextureRegionArray *regions = sequence->regions;
-	char *path = CALLOC(char, strlen(basePath) + sequence->digits + 2);
+	/* Digits specifies minimum padding. The actual frame number can be longer. */
+	char *path = CALLOC(char, strlen(basePath) + sequence->digits + 12);
 	int i;
 	for (i = 0; i < regions->size; i++) {
 		sp42Sequence_getPath(sequence, basePath, i, path);

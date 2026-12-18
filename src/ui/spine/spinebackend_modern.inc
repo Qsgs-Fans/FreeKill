@@ -137,11 +137,10 @@ class SpineBackendModern : public SpineBackend {
     }
 #endif
 
-    static Texture *textureOf(RegionAttachment *att) {
-        return (Texture *)((AtlasRegion *)att->rendererObject)->page->rendererObject;
-    }
-    static Texture *textureOf(MeshAttachment *att) {
-        return (Texture *)((AtlasRegion *)att->rendererObject)->page->rendererObject;
+    template<typename Attachment>
+    static Texture *textureOf(Attachment *att) {
+        const auto *region = static_cast<AtlasRegion *>(att->rendererObject);
+        return region && region->page ? static_cast<Texture *>(region->page->rendererObject) : nullptr;
     }
 
     void disposeInternal() {
@@ -171,6 +170,20 @@ public:
         if (!mAtlas)
             return false;
 
+#if SPINE_UPDATE_WORLD_PHYSICS
+        // 4.2 序列帧可能在播放时才首次使用某一页，加载时先检查全部贴图。
+        if (!mAtlas->pages || !mAtlas->regions) {
+            disposeInternal();
+            return false;
+        }
+        for (auto *page = mAtlas->pages; page; page = page->next) {
+            const auto *texture = static_cast<Texture *>(page->rendererObject);
+            if (!texture || texture->size().isEmpty()) {
+                disposeInternal();
+                return false;
+            }
+        }
+#endif
         const std::string skelStr = skeletonPath.toStdString();
         const bool isBinary = skeletonPath.endsWith(QStringLiteral(".skel"), Qt::CaseInsensitive);
         SkeletonData *data = nullptr;

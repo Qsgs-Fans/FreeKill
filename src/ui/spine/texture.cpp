@@ -69,6 +69,8 @@ Texture::Texture(const QString& filePath)
     }
 
     mImage = new QImage(resolved);
+    // 直接保留渲染器使用的格式，使图集缓存与解码结果共享像素。
+    mImage->convertTo(QImage::Format_RGBA8888);
     if (mImage->isNull()){
         qWarning() << "Texture::Texture Error: image file isNull. Path:" << resolved;
         delete mImage;
@@ -76,7 +78,18 @@ Texture::Texture(const QString& filePath)
         return;
     }
 
+    // Spine 用原始尺寸计算 UV。只缩小名将杀的大幅背景和特效，不改人物或源图。
     mSize = mImage->size();
+    const QString name = QFileInfo(resolved).completeBaseName().toLower();
+    if (name.startsWith("hero_") && (name.contains("_bgback") || name.contains("_bgfront")
+            || name.contains("_vxback") || name.contains("_vxfront"))
+            && qMax(mSize.width(), mSize.height()) > 2048) {
+        auto scaled = mImage->scaled(2048, 2048, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        if (!scaled.isNull()) {
+            scaled.convertTo(QImage::Format_RGBA8888);
+            *mImage = std::move(scaled);
+        }
+    }
 }
 
 Texture::~Texture()
