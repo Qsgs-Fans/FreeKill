@@ -1,6 +1,13 @@
 # Windows x64 Runner，使用 PowerShell 7、Qt MinGW、OpenSSL 3 和 Git for Windows。
 $ErrorActionPreference = 'Stop'
 Set-Location "$PSScriptRoot/.."
+if ($env:CNB_BUILD_ID) {
+    # Windows Runner 的 Prepare 在 Git 检出失败时也可能返回成功。
+    $head = git rev-parse HEAD
+    if ($LASTEXITCODE -or $head -ne $env:CNB_COMMIT) { throw '检出的客户端版本与构建提交不一致' }
+    $headers = git rev-parse HEAD:include
+    if ($LASTEXITCODE -or (git -C include rev-parse HEAD) -ne $headers) { throw '头文件子模块版本不一致' }
+}
 $qt = $env:FK_QT
 $mingw = $env:FK_MINGW
 $ssl = $env:OPENSSL_ROOT_DIR
@@ -36,8 +43,16 @@ foreach ($dir in 'client','server') {
 }
 windeployqt --release --force-openssl --qmldir Fk --qmldir LunarLtk --no-translations --dir $dest build/FreeKill.exe
 if ($LASTEXITCODE) { throw 'Qt 部署失败' }
-Invoke-WebRequest -MaximumRetryCount 3 -RetryIntervalSec 3 'https://raw.githubusercontent.com/Qsgs-Fans/freekill-server-list/master/server-list.json' -OutFile "$dest/server-list.json"
-Get-Content "$dest/server-list.json" -Raw | ConvertFrom-Json | Out-Null
+# 与头文件子模块使用相同的 Git 网络配置，避免依赖登录用户的系统代理。
+$list = 'build/server-list'
+git init -q $list
+if ($LASTEXITCODE) { throw '服务器列表目录初始化失败' }
+git -C $list fetch --depth=1 https://github.com/Qsgs-Fans/freekill-server-list master
+if ($LASTEXITCODE) { throw '服务器列表下载失败' }
+git -C $list -c core.autocrlf=false checkout FETCH_HEAD -- server-list.json
+if ($LASTEXITCODE) { throw '服务器列表导出失败' }
+if (!(Get-Content "$list/server-list.json" -Raw | ConvertFrom-Json)) { throw '服务器列表为空' }
+Copy-Item "$list/server-list.json" $dest
 $archive = "build/FreeKill-v$version-windows-x64.zip"
 tar -a -cf $archive --exclude=*.log --exclude=*.db -C build FreeKill-release
 if ($LASTEXITCODE) { throw 'Windows 打包失败' }
