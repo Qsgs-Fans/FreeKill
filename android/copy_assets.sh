@@ -23,7 +23,8 @@ if [ -d /etc/ca-certificates/extracted/cadir ]; then
   cp -r /etc/ca-certificates/extracted/cadir assets/res/certs
 else
   mkdir -p assets/res/certs
-  cp /usr/share/ca-certificates/mozilla/*.crt assets/res/certs/
+  # libgit2 使用 OpenSSL CApath。复制哈希名对应的证书，避免 APK 内保留链接或非 ASCII 文件名。
+  cp -L /etc/ssl/certs/????????.[0-9]* assets/res/certs/
 fi
 chmod 644 assets/res/certs/*
 mkdir assets/res/packages
