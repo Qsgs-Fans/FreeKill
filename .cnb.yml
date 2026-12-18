@@ -45,12 +45,16 @@ master:
     - name: Windows x64
       runner:
         namespace: group
-        tags: [windows]
+        tags: [freekill-win-x64]
       git:
         submodules: true
       stages:
         - name: 编译并打包 Windows 客户端
-          script: pwsh -NoProfile -File .cnb/windows.ps1
+          script: |
+            $setup = Join-Path $env:LOCALAPPDATA 'FreeKillBuild/RunnerEnvironment.ps1'
+            if (Test-Path -LiteralPath $setup) { . $setup }
+            pwsh -NoProfile -File .cnb/windows.ps1
+            exit $LASTEXITCODE
 
 'v*':
   tag_push:
