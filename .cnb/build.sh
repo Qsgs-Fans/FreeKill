@@ -95,6 +95,17 @@ cp build-version fk_ver
 cp "$work/server-list.json" android/assets/res/
 "$work/Qt/$qt/android_arm64_v8a/bin/qt-cmake" -G Ninja -S . -B build \
   -DCMAKE_BUILD_TYPE=MinSizeRel -DQT_HOST_PATH="$QT_HOST_PATH" -DQT_ANDROID_BUILD_ALL_ABIS=OFF
+# CNB 共享出口访问 Maven Central 可能被限流，仅本次构建优先使用镜像。
+export GRADLE_USER_HOME="$work/gradle"
+mkdir -p "$GRADLE_USER_HOME"
+cat > "$GRADLE_USER_HOME/init.gradle" <<'EOF'
+beforeProject { project ->
+    [project.buildscript.repositories, project.repositories].each { repos ->
+        repos.google()
+        repos.maven { url = 'https://maven.aliyun.com/repository/central' }
+    }
+}
+EOF
 cmake --build build --target apk --parallel 3
 apk=build/android-build/build/outputs/apk/release/android-build-release-unsigned.apk
 "$ANDROID_SDK_ROOT/build-tools/36.0.0/aapt" dump badging "$apk" > "$work/badging"
