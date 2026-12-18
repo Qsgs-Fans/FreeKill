@@ -47,7 +47,7 @@ master:
         namespace: group
         tags: [freekill-win-x64]
       git:
-        submodules: true
+        submodules: false
       stages:
         - name: 编译并打包 Windows 客户端
           script: |
