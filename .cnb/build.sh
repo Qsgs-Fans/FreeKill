@@ -11,12 +11,6 @@ mkdir -p dist
 printf '%s\n' "$version" > build-version
 printf '%s\n' "$platform" > build-platform
 
-export DEBIAN_FRONTEND=noninteractive
-apt-get -o Acquire::Retries=3 update
-apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
-  ca-certificates curl git python3-venv cmake ninja-build g++ swig unzip libgl-dev \
-  libxkbcommon-dev libxkbcommon-x11-0 libxcb-cursor0 libfontconfig1 libdbus-1-3 \
-  libpulse0 libegl-dev libvulkan-dev libx11-xcb1 libsm6 libice6 libssl-dev libgit2-dev liblua5.4-dev libreadline-dev libsqlite3-dev
 fetch() {
   curl -fsSL --retry 4 --connect-timeout 20 "$1" -o "$2"
 }
@@ -65,7 +59,6 @@ EOF
 fi
 
 [[ $platform == android-arm64 ]]
-apt-get install -y --no-install-recommends openjdk-17-jdk-headless
 export ANDROID_SDK_ROOT="$work/sdk"
 export ANDROID_NDK_ROOT="$ANDROID_SDK_ROOT/ndk/27.2.12479018"
 fetch https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip "$work/sdk.zip"
