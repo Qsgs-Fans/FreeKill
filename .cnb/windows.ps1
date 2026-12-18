@@ -2,8 +2,20 @@
 $ErrorActionPreference = 'Stop'
 Set-Location "$PSScriptRoot/.."
 function Get-SourceArchive($path, $outFile) {
-    Invoke-WebRequest "https://codeload.github.com/$path" -OutFile $outFile `
-        -MaximumRetryCount 3 -RetryIntervalSec 3 -ConnectionTimeoutSeconds 20
+    $url = "https://codeload.github.com/$path"
+    $node = "$env:ProgramFiles/nodejs/node.exe"
+    # 受限的服务账户可能无法用 Schannel 握手。使用 Node 自带的 OpenSSL 验证 HTTPS。
+    if ($env:CNB_BUILD_ID -and (Test-Path $node)) {
+        & $node --input-type=module -e '
+            import { writeFile } from "node:fs/promises";
+            const res = await fetch(process.argv[1], { signal: AbortSignal.timeout(60000) });
+            if (!res.ok) throw new Error("HTTP " + res.status);
+            await writeFile(process.argv[2], new Uint8Array(await res.arrayBuffer()));
+        ' $url $outFile
+        if ($LASTEXITCODE) { throw "源码下载失败 $path" }
+    } else {
+        Invoke-WebRequest $url -OutFile $outFile -MaximumRetryCount 3 -RetryIntervalSec 3
+    }
 }
 
 if ($env:CNB_BUILD_ID) {
