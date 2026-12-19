@@ -1,0 +1,76 @@
+name: Release Android from CNB
+
+on:
+  workflow_dispatch:
+
+concurrency: release-cnb-android
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: github.repository == 'Qsgs-Fans/FreeKill' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GH_REPO: Qsgs-Fans/FreeKill
+      # 发布前一起审核版本、CNB 构建提交与未签名 APK 摘要。禁止从手动输入指定签名内容。
+      VERSION: '0.5.26'
+      SOURCE: ce684b75cdd912628bcd73bc875a38ead377667d
+      APK_SHA256: 43de91d2478bf0fc497301e7ce6f787e334c0203db7594beffe42dd533ac9da1
+      CERT_SHA256: f9c304ebe2633cdb96dacc1ec90212f0c0035303e73aa027acabdf07abef7255
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check release target
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api "repos/$GH_REPO/commits/$SOURCE" --jq .sha)" = "$SOURCE"
+          tags=$(gh api "repos/$GH_REPO/git/matching-refs/tags/v$VERSION" --jq '.[].ref')
+          if grep -Fxq "refs/tags/v$VERSION" <<< "$tags"; then
+            echo "::error::Tag v$VERSION already exists"
+            exit 1
+          fi
+          echo "BT=$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_ENV"
+          echo "APK=FreeKill-v$VERSION.apK" >> "$GITHUB_ENV"
+
+      - name: Verify CNB artifact
+        run: |
+          repo=qsgs-fans/freekill/android-arm64
+          token=$(curl -fsS --retry 4 "https://oci.cnb.cool/service/token?service=cnb-registry&scope=repository:$repo:pull" | jq -er .token)
+          echo "::add-mask::$token"
+          curl -fsSL --retry 4 --retry-all-errors -H "Authorization: Bearer $token" \
+            "https://oci.cnb.cool/v2/$repo/blobs/sha256:$APK_SHA256" -o unsigned.apk
+          echo "$APK_SHA256  unsigned.apk" | sha256sum -c -
+          "$BT/aapt" dump badging unsigned.apk > badging
+          grep -F "package: name='org.notify.FreeKill' versionCode='$((10#${VERSION//./}))' versionName='$VERSION'" badging
+          grep -Fx "native-code: 'arm64-v8a'" badging
+          "$BT/zipalign" -c -p 4 unsigned.apk
+
+      - name: Sign APK
+        env:
+          KEY_STORE: ${{ secrets.KEY_STORE }}
+          KEY_STORE_ALIAS: ${{ secrets.KEY_STORE_ALIAS }}
+          KEY_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
+        run: |
+          umask 077
+          store=$(mktemp "$RUNNER_TEMP/fk.XXXXXXXX")
+          trap 'rm -f "$store"' EXIT
+          printf '%s' "${KEY_STORE:?}" | base64 --decode > "$store"
+          unset KEY_STORE
+          "$BT/apksigner" sign --ks "$store" --ks-key-alias "${KEY_STORE_ALIAS:?}" \
+            --ks-pass env:KEY_STORE_PASSWORD --out "$APK" unsigned.apk
+
+      - name: Verify release certificate and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          "$BT/apksigner" verify --print-certs "$APK" > certs
+          test "$(sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p' certs)" = "$CERT_SHA256"
+          sha256sum "$APK"
+          gh release create "v$VERSION" "$APK" --target "$SOURCE" --title "v$VERSION" --latest \
+            --notes "Android arm64
+
+          修正 Spine 3.8 动画和 Spine 4.2 序列帧加载，支持名将杀分层骨骼皮肤。"
