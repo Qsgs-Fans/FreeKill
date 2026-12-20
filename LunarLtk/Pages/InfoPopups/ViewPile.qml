@@ -11,8 +11,9 @@ ColumnLayout {
   anchors.fill: parent
 
   property string name
-  property list<int> ids
-  property list<string> cardNames
+  // Qt 6.9.1 的 createObject 初始赋值会丢失 list<int> 中的牌。
+  property list<var> ids
+  property list<var> cardNames
   property var additional_prop
 
   signal finish()

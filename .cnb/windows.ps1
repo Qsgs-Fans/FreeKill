@@ -29,7 +29,10 @@ if ($env:CNB_BUILD_ID) {
     tar -xzf build/headers.tar.gz --strip-components=1 -C include "fk_headers-$headers"
     if ($LASTEXITCODE) { throw '头文件解压失败' }
 }
-$qt = $env:FK_QT
+# 与 GitHub 的 Windows 构建保持一致，避免节点默认的 Qt 6.9.1 音频输出异常。
+$qtVersion = '6.10.0'
+$qtRoot = Split-Path (Split-Path $env:FK_QT)
+$qt = Join-Path $qtRoot "$qtVersion/mingw_64"
 $mingw = $env:FK_MINGW
 $ssl = $env:OPENSSL_ROOT_DIR
 $env:Path = "$mingw/bin;$qt/bin;$env:ProgramFiles/Git/bin;$env:Path"
@@ -40,7 +43,7 @@ foreach ($file in "$qt/bin/Qt6Core.dll","$ssl/bin/libcrypto-3-x64.dll","$ssl/bin
     if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "缺少构建依赖 $file" }
 }
 
-cmake -S . -B build -G 'MinGW Makefiles' -DCMAKE_BUILD_TYPE=MinSizeRel "-DCMAKE_PREFIX_PATH=$qt" @(
+cmake -S . -B build -G 'MinGW Makefiles' -DCMAKE_BUILD_TYPE=MinSizeRel "-DCMAKE_PREFIX_PATH=$qt" "-DQt6_DIR=$qt/lib/cmake/Qt6" @(
     "-DOPENSSL_ROOT_DIR=$ssl", "-DOPENSSL_INCLUDE_DIR=$ssl/include",
     "-DLIB_EAY:FILEPATH=$ssl/bin/libcrypto-3-x64.dll", "-DSSL_EAY:FILEPATH=$ssl/bin/libssl-3-x64.dll"
 )
@@ -64,6 +67,10 @@ foreach ($dir in 'client','server') {
 }
 windeployqt --release --force-openssl --qmldir Fk --qmldir LunarLtk --no-translations --dir $dest build/FreeKill.exe
 if ($LASTEXITCODE) { throw 'Qt 部署失败' }
+foreach ($dll in 'Qt6Core.dll','Qt6Qml.dll','Qt6Multimedia.dll','multimedia/ffmpegmediaplugin.dll') {
+    $versionInfo = (Get-Item -LiteralPath "$dest/$dll").VersionInfo
+    if ($versionInfo.FileVersionRaw.ToString(3) -ne $qtVersion) { throw "$dll 版本与 Qt $qtVersion 不符" }
+}
 Get-SourceArchive 'Qsgs-Fans/freekill-server-list/tar.gz/refs/heads/master' build/server-list.tar.gz
 tar -xzf build/server-list.tar.gz --strip-components=1 -C $dest freekill-server-list-master/server-list.json
 if ($LASTEXITCODE) { throw '服务器列表解压失败' }
