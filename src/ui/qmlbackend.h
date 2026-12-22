@@ -4,6 +4,9 @@
 #define _QMLBACKEND_H
 
 class Replayer;
+#ifndef FK_SERVER_ONLY
+class AssetDownloadManager;
+#endif
 
 #include <qtmetamacros.h>
 #include <QList>
@@ -65,6 +68,8 @@ public:
   // 从网络下载文件到 assets 目录（异步，结果通过 assetsDownloadFinished 通知）
   Q_INVOKABLE void downloadFileToAssets(const QString &url,
                                         const QString &path);
+  // 下载超时、重试和迟到回调隔离由客户端统一处理。
+  Q_INVOKABLE bool supportsManagedDownloads() const { return true; }
 
   Q_INVOKABLE void showDialog(const QString &type, const QString &text,
       const QString &orig = QString());
@@ -116,6 +121,7 @@ private:
 
   QUdpSocket *udpSocket;
   qreal m_volume;
+  AssetDownloadManager *m_assetDownloads = nullptr;
 
   Replayer *replayer;
   QString m_quickStartMode;

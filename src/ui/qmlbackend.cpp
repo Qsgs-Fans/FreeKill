@@ -11,6 +11,11 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QDnsLookup>
+#include <QHash>
+#include <QPointer>
+#include <QSaveFile>
+#include <QSslError>
+#include <QTimer>
 
 #include <QClipboard>
 #include <QMessageBox>
@@ -361,6 +366,344 @@ void QmlBackend::saveConf(const QString &conf) {
   c.close();
 }
 
+namespace {
+
+constexpr int kAssetIdleTimeoutMs = 30000;
+constexpr int kAssetMaxRetries = 3;
+constexpr int kAssetRetryDelaysMs[kAssetMaxRetries] = {1000, 2000, 4000};
+
+QString assetDownloadTr(const char *text) {
+  return QCoreApplication::translate("QmlBackend", text);
+}
+
+QString timeoutError() {
+  return assetDownloadTr("Timeout: no data received for 30 seconds");
+}
+
+bool isSkinAssetPath(const QString &absPath) {
+  const QString root = QDir::cleanPath(assetsRootPath()) + QLatin1Char('/');
+  const QString normalized = QDir::cleanPath(absPath);
+  if (!normalized.startsWith(root, Qt::CaseInsensitive)) return false;
+  const QString relative = normalized.mid(root.size());
+  return relative.startsWith(QStringLiteral("lunarltk/skel/"), Qt::CaseInsensitive)
+      || relative.startsWith(QStringLiteral("lunarltk/skins/"), Qt::CaseInsensitive);
+}
+
+bool isRetryableServerStatus(int status) {
+  switch (status) {
+  case 408: // Request Timeout
+  case 425: // Too Early
+  case 429: // Too Many Requests
+  case 500:
+  case 502:
+  case 503:
+  case 504:
+    return true;
+  default:
+    return false;
+  }
+}
+
+bool isTransientNetworkError(QNetworkReply::NetworkError error) {
+  switch (error) {
+  case QNetworkReply::ConnectionRefusedError:
+  case QNetworkReply::RemoteHostClosedError:
+  case QNetworkReply::HostNotFoundError:
+  case QNetworkReply::TimeoutError:
+  case QNetworkReply::OperationCanceledError:
+  case QNetworkReply::TemporaryNetworkFailureError:
+  case QNetworkReply::NetworkSessionFailedError:
+  case QNetworkReply::UnknownNetworkError:
+  case QNetworkReply::ProxyConnectionRefusedError:
+  case QNetworkReply::ProxyConnectionClosedError:
+  case QNetworkReply::ProxyNotFoundError:
+  case QNetworkReply::ProxyTimeoutError:
+  case QNetworkReply::ContentReSendError:
+    return true;
+  default:
+    return false;
+  }
+}
+
+QString httpErrorText(int status, const QString &reason) {
+  QString text = QStringLiteral("HTTP %1").arg(status);
+  const QString trimmed = reason.trimmed();
+  if (!trimmed.isEmpty()) text += QLatin1Char(' ') + trimmed;
+  return text;
+}
+
+} // namespace
+
+class AssetDownloadTask;
+
+class AssetDownloadManager final : public QObject {
+public:
+  explicit AssetDownloadManager(QmlBackend *backend);
+  ~AssetDownloadManager() override;
+
+  void download(const QUrl &url, const QString &absPath,
+                const QString &signalPath);
+  void forget(const QString &absPath, AssetDownloadTask *task);
+
+  QNetworkAccessManager *network() const { return m_network; }
+  QmlBackend *backend() const { return m_backend; }
+
+private:
+  QmlBackend *m_backend;
+  QNetworkAccessManager *m_network;
+  QHash<QString, AssetDownloadTask *> m_tasks;
+};
+
+class AssetDownloadTask final : public QObject {
+public:
+  AssetDownloadTask(AssetDownloadManager *manager, const QUrl &url,
+                    const QString &absPath, const QString &signalPath)
+      : QObject(manager), m_manager(manager), m_url(url), m_absPath(absPath),
+        m_signalPath(signalPath), m_idleTimer(new QTimer(this)),
+        m_retryTimer(new QTimer(this)) {
+    m_idleTimer->setSingleShot(true);
+    m_retryTimer->setSingleShot(true);
+    connect(m_idleTimer, &QTimer::timeout, this,
+            &AssetDownloadTask::onIdleTimeout);
+    connect(m_retryTimer, &QTimer::timeout, this,
+            &AssetDownloadTask::startAttempt);
+  }
+
+  ~AssetDownloadTask() override { cancelSilently(); }
+
+  void start() { startAttempt(); }
+
+  // 用于管理器析构或正常收尾后的清理；不发送完成通知。
+  void cancelSilently() {
+    if (m_finished) return;
+    m_finished = true;
+    m_idleTimer->stop();
+    m_retryTimer->stop();
+    discardReply(true);
+  }
+
+private:
+  void startAttempt() {
+    if (m_finished) return;
+    ++m_attempt;
+    m_tlsFailed = false;
+
+    QNetworkRequest request(m_url);
+    request.setHeader(QNetworkRequest::UserAgentHeader,
+                      QStringLiteral("FreeKill Asset Download"));
+    request.setTransferTimeout(kAssetIdleTimeoutMs);
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                         QNetworkRequest::NoLessSafeRedirectPolicy);
+    if (isSkinAssetPath(m_absPath)) {
+      // QNetworkRequest 的 HTTP/1.1 开关同时作用于 HTTPS，TLS 与证书校验保持不变。
+      request.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
+      request.setAttribute(QNetworkRequest::Http2CleartextAllowedAttribute, false);
+    }
+
+    QNetworkReply *reply = m_manager->network()->get(request);
+    m_reply = reply;
+    connect(reply, &QNetworkReply::metaDataChanged, this, [this, reply]() {
+      if (!m_finished && m_reply == reply) resetIdleTimer();
+    });
+    connect(reply, &QNetworkReply::encrypted, this, [this, reply]() {
+      if (!m_finished && m_reply == reply) resetIdleTimer();
+    });
+    connect(reply, &QNetworkReply::readyRead, this, [this, reply]() {
+      if (!m_finished && m_reply == reply) resetIdleTimer();
+    });
+    connect(reply, &QNetworkReply::sslErrors, this, [this, reply](
+                const QList<QSslError> &) {
+      if (!m_finished && m_reply == reply) m_tlsFailed = true;
+    });
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+      onReplyFinished(reply);
+    });
+
+    if (reply->isFinished()) {
+      onReplyFinished(reply);
+      return;
+    }
+    resetIdleTimer();
+  }
+
+  void resetIdleTimer() {
+    if (!m_finished && m_reply) m_idleTimer->start(kAssetIdleTimeoutMs);
+  }
+
+  void discardReply(bool abortRequest) {
+    if (!m_reply) return;
+    QNetworkReply *reply = m_reply.data();
+    m_reply.clear();
+    m_idleTimer->stop();
+    QObject::disconnect(reply, nullptr, this, nullptr);
+    if (abortRequest && reply->isRunning()) reply->abort();
+    reply->deleteLater();
+  }
+
+  void onIdleTimeout() {
+    if (m_finished || !m_reply) return;
+    discardReply(true);
+    handleFailure(timeoutError(), true);
+  }
+
+  QString saveReply(QNetworkReply *reply) {
+    const QByteArray data = reply->readAll();
+    const qint64 expected = static_cast<qint64>(data.size());
+    if (expected <= 0) {
+      return assetDownloadTr("Empty response");
+    }
+    const QByteArray encoding =
+        reply->rawHeader("Content-Encoding").trimmed().toLower();
+    if (encoding.isEmpty() || encoding == "identity") {
+      const QVariant contentLengthAttr =
+          reply->header(QNetworkRequest::ContentLengthHeader);
+      bool hasContentLength = false;
+      const qint64 contentLength = contentLengthAttr.toLongLong(&hasContentLength);
+      if (hasContentLength && contentLength > 0 && expected != contentLength) {
+        return assetDownloadTr("Incomplete download");
+      }
+    }
+    if (!QDir().mkpath(QFileInfo(m_absPath).absolutePath())) {
+      return assetDownloadTr("Failed to create directory");
+    }
+
+    QSaveFile file(m_absPath);
+    if (!file.open(QIODevice::WriteOnly)) {
+      const QString detail = file.errorString();
+      return detail.isEmpty()
+          ? assetDownloadTr("Failed to open file for writing")
+          : assetDownloadTr("Failed to open file for writing") + ": " + detail;
+    }
+
+    qint64 written = 0;
+    while (written < expected) {
+      const qint64 n = file.write(data.constData() + written, expected - written);
+      if (n <= 0) {
+        file.cancelWriting();
+        return assetDownloadTr("Failed to write file");
+      }
+      written += n;
+    }
+    if (written != expected) {
+      file.cancelWriting();
+      return assetDownloadTr("Failed to write file");
+    }
+    if (!file.commit()) {
+      const QString detail = file.errorString();
+      return detail.isEmpty()
+          ? assetDownloadTr("Failed to save file")
+          : assetDownloadTr("Failed to save file") + ": " + detail;
+    }
+    return QString();
+  }
+
+  void onReplyFinished(QNetworkReply *reply) {
+    if (m_finished || m_reply != reply) return;
+    m_idleTimer->stop();
+    m_reply.clear();
+
+    const auto error = reply->error();
+    const int status = reply->attribute(
+        QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    const bool tlsFailed = m_tlsFailed || error == QNetworkReply::SslHandshakeFailedError;
+
+    if (error == QNetworkReply::NoError && status < 400) {
+      const QString writeError = saveReply(reply);
+      reply->deleteLater();
+      if (writeError.isEmpty()) finalize(true, QString());
+      else finalize(false, writeError);
+      return;
+    }
+
+    QString errorText;
+    bool retryable = false;
+    if (tlsFailed) {
+      const QString detail = reply->errorString();
+      errorText = assetDownloadTr("TLS verification failed");
+      if (!detail.isEmpty()) errorText += ": " + detail;
+    } else if (status >= 400) {
+      const QString reason = reply->attribute(
+          QNetworkRequest::HttpReasonPhraseAttribute).toString();
+      errorText = httpErrorText(status, reason);
+      retryable = isRetryableServerStatus(status);
+    } else if (error == QNetworkReply::TimeoutError
+               || error == QNetworkReply::OperationCanceledError) {
+      errorText = timeoutError();
+      retryable = true;
+    } else {
+      errorText = reply->errorString();
+      if (errorText.isEmpty()) errorText = assetDownloadTr("Download failed");
+      retryable = isTransientNetworkError(error);
+    }
+
+    reply->deleteLater();
+    handleFailure(errorText, retryable);
+  }
+
+  void handleFailure(const QString &errorText, bool retryable) {
+    if (m_finished) return;
+    if (retryable && m_attempt <= kAssetMaxRetries) {
+      m_retryTimer->start(kAssetRetryDelaysMs[m_attempt - 1]);
+      return;
+    }
+    finalize(false, errorText);
+  }
+
+  void finalize(bool ok, const QString &errorText) {
+    if (m_finished) return;
+    m_finished = true;
+    m_idleTimer->stop();
+    m_retryTimer->stop();
+    discardReply(true);
+    m_manager->forget(m_absPath, this);
+    if (QmlBackend *backend = m_manager->backend()) {
+      emit backend->assetsDownloadFinished(ok, m_signalPath, errorText);
+    }
+    deleteLater();
+  }
+
+  AssetDownloadManager *m_manager;
+  QUrl m_url;
+  QString m_absPath;
+  QString m_signalPath;
+  QPointer<QNetworkReply> m_reply;
+  QTimer *m_idleTimer;
+  QTimer *m_retryTimer;
+  int m_attempt = 0;
+  bool m_finished = false;
+  bool m_tlsFailed = false;
+};
+
+AssetDownloadManager::AssetDownloadManager(QmlBackend *backend)
+    : QObject(backend), m_backend(backend),
+      m_network(new QNetworkAccessManager(this)) {
+  m_network->setTransferTimeout(kAssetIdleTimeoutMs);
+}
+
+AssetDownloadManager::~AssetDownloadManager() {
+  const auto tasks = m_tasks;
+  m_tasks.clear();
+  for (AssetDownloadTask *task : tasks) {
+    if (task) task->cancelSilently();
+  }
+}
+
+void AssetDownloadManager::download(const QUrl &url, const QString &absPath,
+                                    const QString &signalPath) {
+  if (m_tasks.contains(absPath)) {
+    qWarning() << "Download already active for:" << signalPath;
+    return;
+  }
+  auto *task = new AssetDownloadTask(this, url, absPath, signalPath);
+  m_tasks.insert(absPath, task);
+  task->start();
+}
+
+void AssetDownloadManager::forget(const QString &absPath,
+                                  AssetDownloadTask *task) {
+  if (m_tasks.value(absPath) == task) m_tasks.remove(absPath);
+}
+
 void QmlBackend::downloadFileToAssets(const QString &url,
                                       const QString &path) {
   const QString abs = resolveAssetsPath(path);
@@ -370,39 +713,8 @@ void QmlBackend::downloadFileToAssets(const QString &url,
     return;
   }
 
-  auto *manager = new QNetworkAccessManager(this);
-  QNetworkRequest request{QUrl(url)};
-  request.setHeader(QNetworkRequest::UserAgentHeader,
-                    "FreeKill Asset Download");
-  auto *reply = manager->get(request);
-
-  connect(reply, &QNetworkReply::finished, this, [=, this]() {
-    if (reply->error() != QNetworkReply::NoError) {
-      const QString err = reply->errorString();
-      qWarning() << "Download failed:" << err;
-      emit assetsDownloadFinished(false, path, err);
-      reply->deleteLater();
-      manager->deleteLater();
-      return;
-    }
-
-    QString err;
-    if (!QDir().mkpath(QFileInfo(abs).absolutePath())) {
-      err = tr("Failed to create directory");
-    } else {
-      QFile f(abs);
-      if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        err = tr("Failed to open file for writing");
-      } else {
-        f.write(reply->readAll());
-        f.close();
-      }
-    }
-
-    emit assetsDownloadFinished(err.isEmpty(), path, err);
-    reply->deleteLater();
-    manager->deleteLater();
-  });
+  if (!m_assetDownloads) m_assetDownloads = new AssetDownloadManager(this);
+  m_assetDownloads->download(QUrl(url), abs, path);
 }
 
 // 静默 FFmpeg 刷屏的日志（仅保留 error 级别）
