@@ -105,11 +105,16 @@ jobs:
       with:
         fetch-depth: 0
 
-    - name: Get Previous tag
-      id: previoustag
-      uses: WyriHaximus/github-action-get-previous-tag@v1
-      with:
-        fallback: 0.0.1
+    - name: Resolve release tag
+      id: releasetag
+      run: |
+        if [ "${{ github.ref_type }}" = "tag" ]; then
+          TAG="${{ github.ref_name }}"
+        else
+          VER=$(sed -n 's/^project(FreeKill VERSION \([^)]*\)).*/\1/p' CMakeLists.txt | head -n 1)
+          TAG="v${VER:?Failed to parse VERSION from CMakeLists.txt}"
+        fi
+        echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
     - name: Download zip from build
       uses: actions/download-artifact@v4
@@ -119,11 +124,11 @@ jobs:
 
     - name: Rename 7z
       run: |
-        mv zip/FreeKill-release.7z zip/FreeKill-${{ steps.previoustag.outputs.tag }}.7z
+        mv zip/FreeKill-release.7z zip/FreeKill-${{ steps.releasetag.outputs.tag }}.7z
 
     - name: Upload Release
       uses: softprops/action-gh-release@v1
       with:
         token: ${{ secrets.MY_TOKEN }}
-        tag_name: ${{ steps.previoustag.outputs.tag }}
-        files: zip/FreeKill-${{ steps.previoustag.outputs.tag }}.7z
+        tag_name: ${{ steps.releasetag.outputs.tag }}
+        files: zip/FreeKill-${{ steps.releasetag.outputs.tag }}.7z
