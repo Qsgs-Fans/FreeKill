@@ -900,12 +900,6 @@ sp38SkeletonData* sp38SkeletonBinary_readSkeletonData (sp38SkeletonBinary* self,
 		FREE(skeletonData->version);
 		skeletonData->version = 0;
 	}
-    if (strcmp(skeletonData->version, "3.8.75") == 0) {
-        FREE(input);
-        sp38SkeletonData_dispose(skeletonData);
-        _sp38SkeletonBinary_setError(self, "Unsupported skeleton data, please export with a newer version of Spine.", "");
-        return 0;
-    }
 
 	skeletonData->x = readFloat(input);
 	skeletonData->y = readFloat(input);

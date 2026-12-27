@@ -607,11 +607,6 @@ sp38SkeletonData* sp38SkeletonJson_readSkeletonData (sp38SkeletonJson* self, con
 	if (skeleton) {
 		MALLOC_STR(skeletonData->hash, Json38_getString(skeleton, "hash", 0));
 		MALLOC_STR(skeletonData->version, Json38_getString(skeleton, "spine", 0));
-        if (strcmp(skeletonData->version, "3.8.75") == 0) {
-            sp38SkeletonData_dispose(skeletonData);
-            _sp38SkeletonJson_setError(self, root, "Unsupported skeleton data, please export with a newer version of Spine.", "");
-            return 0;
-        }
 		skeletonData->x = Json38_getFloat(skeleton, "x", 0);
 		skeletonData->y = Json38_getFloat(skeleton, "y", 0);
 		skeletonData->width = Json38_getFloat(skeleton, "width", 0);
