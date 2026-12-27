@@ -217,6 +217,8 @@ if (WIN32)
   set(CRYPTO_LIB OpenSSL::Crypto)
   set(GIT_LIB ${PROJECT_SOURCE_DIR}/lib/win/libgit2.dll)
   set(app_icon_resource_windows "${PROJECT_SOURCE_DIR}/image/icon.rc")
+  set_source_files_properties(${app_icon_resource_windows} TARGET_DIRECTORY FreeKill PROPERTIES
+    COMPILE_DEFINITIONS "FK_VERSION_MAJOR=${CMAKE_PROJECT_VERSION_MAJOR};FK_VERSION_MINOR=${CMAKE_PROJECT_VERSION_MINOR};FK_VERSION_PATCH=${CMAKE_PROJECT_VERSION_PATCH}")
   list(APPEND freekill_EXESRCS ${app_icon_resource_windows})
 elseif (ANDROID)
   if (DEFINED ENV{FK_ANDROID_SSL_DIR})

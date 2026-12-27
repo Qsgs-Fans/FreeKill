@@ -9,6 +9,9 @@ on:
 jobs:
   build:
     runs-on: windows-latest
+    permissions:
+      contents: read
+      actions: read
 
     steps:
 
@@ -66,7 +69,7 @@ jobs:
       working-directory: ${{github.workspace}}/build
       run: mingw32-make -j4
 
-    - name: Compress portable program
+    - name: Prepare portable program
       working-directory: ${{github.workspace}}
       shell: bash
       run: |
@@ -87,6 +90,67 @@ jobs:
         cp fk_ver FreeKill-release
         cp ../Qt/6.10.0/mingw_64/bin/li*.dll FreeKill-release
         cp ../Qt/Tools/OpenSSLv3/Win_x64/bin/*.dll FreeKill-release
+
+    # SignPath 的默认制品配置为 ZIP 根目录下的 FreeKill.exe。不要签第三方 DLL。
+    - name: Check Windows signing configuration
+      id: signing
+      shell: pwsh
+      env:
+        ORGANIZATION: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+        PROJECT: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+        POLICY: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+      run: |
+        if (!$env:ORGANIZATION -and !$env:PROJECT -and !$env:POLICY) {
+          Write-Output "::warning::SignPath is not configured. FreeKill.exe will be unsigned."
+        } elseif (!$env:ORGANIZATION -or !$env:PROJECT -or !$env:POLICY) {
+          throw 'Incomplete SignPath configuration'
+        } else {
+          'enabled=true' >> $env:GITHUB_OUTPUT
+        }
+
+    - name: Upload unsigned executable for signing
+      if: steps.signing.outputs.enabled == 'true'
+      id: unsigned
+      uses: actions/upload-artifact@v4
+      with:
+        name: unsigned-freekill-${{ github.run_attempt }}
+        path: FreeKill-release/FreeKill.exe
+        if-no-files-found: error
+        retention-days: 1
+
+    - name: Sign FreeKill.exe
+      if: steps.signing.outputs.enabled == 'true'
+      uses: SignPath/github-action-submit-signing-request@c92b958760219087e01f8d67a1669ed57afe2627 # v2
+      with:
+        api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+        organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+        project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+        signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+        github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+        wait-for-completion: true
+        wait-for-completion-timeout-in-seconds: 7200
+        output-artifact-directory: ${{ runner.temp }}/signed
+
+    - name: Verify Windows signature before packaging
+      if: steps.signing.outputs.enabled == 'true'
+      shell: pwsh
+      run: |
+        $signed = Join-Path $env:RUNNER_TEMP 'signed/FreeKill.exe'
+        $signature = Get-AuthenticodeSignature -LiteralPath $signed -ErrorAction Stop
+        if ($signature.Status -ne 'Valid' -or $signature.SignatureType -ne 'Authenticode' -or
+            !$signature.TimeStamperCertificate) {
+          throw 'Expected a trusted, timestamped Authenticode signature'
+        }
+        $version = (Get-Content -Raw -LiteralPath fk_ver).Trim()
+        $info = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($signed)
+        if ($info.ProductName -ne 'FreeKill' -or $info.ProductVersion -ne $version) {
+          throw 'Signed executable does not match the FreeKill build version'
+        }
+        Copy-Item -LiteralPath $signed -Destination FreeKill-release/FreeKill.exe -Force
+
+    - name: Compress portable program
+      shell: bash
+      run: |
         7z a -t7z FreeKill-release.7z FreeKill-release -r -mx=9 -m0=LZMA2 -ms=10m -mf=on -mhc=on -mmt=on
 
     - name: Upload Release
