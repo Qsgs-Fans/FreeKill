@@ -14,6 +14,8 @@
 #include <QHash>
 #include <QPointer>
 #include <QSaveFile>
+#include <QMimeDatabase>
+#include <QStandardPaths>
 #include <QSslError>
 #include <QTimer>
 
@@ -212,6 +214,72 @@ QQmlApplicationEngine *QmlBackend::getEngine() const { return engine; }
 
 void QmlBackend::setEngine(QQmlApplicationEngine *engine) {
   this->engine = engine;
+}
+
+// 手机文件选择器可能只授予临时读取权限，且文档 URI 不一定带扩展名。
+static QString copyBackground(const QString &key, const QUrl &source,
+                              const QUrl &current) {
+  if (key != "lobbyBg" && key != "roomBg")
+    return {};
+  if (!source.isLocalFile() && source.scheme() != "content")
+    return {};
+
+  QFile input(source.isLocalFile() ? source.toLocalFile()
+                                   : source.toString(QUrl::FullyEncoded));
+  if (!input.open(QIODevice::ReadOnly))
+    return {};
+
+  static const QHash<QString, QString> formats = {
+    {"image/jpeg", "jpg"}, {"image/png", "png"}, {"image/gif", "gif"},
+    {"image/webp", "webp"}, {"video/mp4", "mp4"}, {"video/webm", "webm"},
+    {"video/quicktime", "mov"}, {"video/x-matroska", "mkv"},
+    {"video/x-msvideo", "avi"}
+  };
+  // 部分文档提供者只支持顺序读取。首块既用于识别格式，也直接写入文件。
+  const auto size = input.size();
+  QByteArray buffer(256 * 1024, Qt::Uninitialized);
+  auto n = input.read(buffer.data(), buffer.size());
+  if (n <= 0)
+    return {};
+  const auto header = buffer.left(qMin<qint64>(n, 16384));
+  auto suffix = formats.value(QMimeDatabase().mimeTypeForData(header).name());
+  if (suffix == "mov" && header.mid(4, 4) == "ftyp" &&
+      header.mid(8, 4) != "qt  ")
+    suffix = "mp4";
+  const auto base = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+  if (suffix.isEmpty() || base.isEmpty())
+    return {};
+
+  // 交替写入两个位置，换同名文件时也会刷新，写入失败不影响正在使用的背景。
+  QDir dir(base + "/backgrounds");
+  if (!dir.mkpath("."))
+    return {};
+  auto path = dir.filePath(key + "-0." + suffix);
+  if (current.toLocalFile() == path)
+    path = dir.filePath(key + "-1." + suffix);
+
+  QSaveFile output(path);
+  if (!output.open(QIODevice::WriteOnly))
+    return {};
+  while (n > 0) {
+    if (output.write(buffer.constData(), n) != n)
+      return {};
+    n = input.read(buffer.data(), buffer.size());
+  }
+  if (n < 0 || (size > 0 && output.pos() != size) || !output.commit())
+    return {};
+  return QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded);
+}
+
+void QmlBackend::importBackground(const QString &key, const QUrl &source,
+                                  const QUrl &current) {
+  // 大视频放到工作线程复制，结果由常驻页面接收，关闭设置页不打断导入。
+  auto watcher = new QFutureWatcher<QString>(this);
+  connect(watcher, &QFutureWatcher<QString>::finished, this, [this, watcher, key] {
+    emit backgroundImported(key, watcher->result());
+    watcher->deleteLater();
+  });
+  watcher->setFuture(QtConcurrent::run(copyBackground, key, source, current));
 }
 
 void QmlBackend::startServer(ushort port) {

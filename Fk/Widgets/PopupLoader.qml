@@ -16,9 +16,9 @@ Popup {
   padding: 4 * Config.winScale
 
   background: Rectangle {
-    color: "#FAFAFB"
+    color: Config.panelColor
     radius: 5
-    border.color: "#E7E7E8"
+    border.color: Config.lineColor
     border.width: 1
   }
 

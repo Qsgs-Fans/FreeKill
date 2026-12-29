@@ -19,7 +19,7 @@ Item {
 
     gradient: Gradient {
       orientation: Gradient.Horizontal
-      GradientStop { position: 0.7; color: "#AA3598E8" }
+      GradientStop { position: 0.7; color: Qt.alpha(Config.themeRow[1], 0.85) }
       GradientStop { position: 1.0; color: "transparent" }
     }
     Text {

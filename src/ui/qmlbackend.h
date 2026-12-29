@@ -40,6 +40,8 @@ public:
   QQmlApplicationEngine *getEngine() const;
   void setEngine(QQmlApplicationEngine *engine);
 
+  Q_INVOKABLE void importBackground(const QString &key, const QUrl &source,
+                                     const QUrl &current);
   Q_INVOKABLE void startServer(ushort port);
   Q_INVOKABLE void joinServer(QString address, ushort port = 9527);
 
@@ -99,6 +101,7 @@ public:
   void setQuickStartConfig(const QVariantMap &config) { m_quickStartConfig = config; }
 
 signals:
+  void backgroundImported(const QString &key, const QString &url);
   void quickStartModeChanged();
   void notifyUI(const QString &command, const QVariant &data);
   void assetsDownloadFinished(bool ok, const QString &path,

@@ -43,7 +43,7 @@ W.PageBase {
       anchors.left: left.right
       width: parent.width - left.width
       height: parent.height
-      color: "#AAFAFAFB"
+      color: Config.glassColor
       radius: 16
 
       ColumnLayout {
@@ -54,7 +54,7 @@ W.PageBase {
         anchors.topMargin: 40
         //spacing
 
-        Text {
+        Label {
           text: qsTr("Welcome back!")
           font.pixelSize: 28
           Layout.alignment: Qt.AlignHCenter
@@ -114,7 +114,7 @@ W.PageBase {
         }
       }
 
-      Text {
+      Label {
         anchors.left: parent.left
         anchors.bottom: parent.bottom
         anchors.leftMargin: 12
@@ -124,14 +124,14 @@ W.PageBase {
         font.bold: true
       }
 
-      Text {
+      Label {
         id: faqTxt
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         anchors.rightMargin: 8
         anchors.bottomMargin: 8
         text: qsTr("FAQ")
-        color: "blue"
+        color: Config.accentColor
         font.pixelSize: 24
         font.underline: true
 
@@ -142,13 +142,13 @@ W.PageBase {
         }
       }
 
-      Text {
+      Label {
         anchors.right: faqTxt.left
         anchors.bottom: parent.bottom
         anchors.rightMargin: 8
         anchors.bottomMargin: 8
         text: qsTr("ResFix")
-        color: "blue"
+        color: Config.accentColor
         font.pixelSize: 24
         font.underline: true
         visible: OS === "Android"
@@ -173,8 +173,8 @@ W.PageBase {
       anchors.fill: parent
       opacity: 0.9
       radius: 8
-      color: "snow"
-      border.color: "black"
+      color: Config.surfaceColor
+      border.color: Config.lineColor
     }
 
     MouseArea {

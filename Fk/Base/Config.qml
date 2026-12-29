@@ -19,8 +19,33 @@ QtObject {
   property list<string> preferredButtons: []
   //property var savedPassword: ({})
   property var favoriteServers: []
+  readonly property var themeColors: [
+    ["月金","#7C5E24","#F3CC81","#F6F4EF","#F1E3C4","#1E1C18","#393124"],
+    ["松青","#126655","#77D9BD","#EDF6F3","#D0EDE3","#12201E","#1B4138"],
+    ["霁蓝","#245D98","#94C8FF","#EFF5FC","#D6E7FB","#131D2B","#203B58"],
+    ["藤紫","#684293","#D5B1FF","#F6F1FC","#EBDDF9","#20192A","#402E56"],
+    ["胭脂","#99384A","#FFADBC","#FCF1F2","#FADCE2","#27191C","#542933"]
+  ]
+  property int themeIndex: 0
+  property bool darkMode: false
+  readonly property var themeRow: themeColors[themeIndex] || themeColors[0]
+  readonly property color accentColor: themeRow[darkMode ? 2 : 1]
+  readonly property color panelColor: themeRow[darkMode ? 5 : 3]
+  readonly property color selectedColor: themeRow[darkMode ? 6 : 4]
+  readonly property color surfaceColor: Qt.tint(panelColor, darkMode ? "#0effffff" : "#90ffffff")
+  readonly property color lineColor: Qt.tint(panelColor, Qt.alpha(accentColor, 0.32))
+  readonly property color inkColor: darkMode ? "#f4f4f5" : "#201f24"
+  readonly property color mutedColor: darkMode ? "#c5c5cf" : "#55545c"
+  readonly property color glassColor: Qt.alpha(panelColor, 0.90)
+  function setAppearance(index, dark) {
+    if (index === themeIndex && dark === darkMode) return;
+    themeIndex = index;
+    darkMode = dark;
+    saveConf();
+  }
   property string lobbyBg
   property string roomBg
+  property bool importingBackground: false
   property string bgmFile
   property string language
   // property list<string> disabledPack: []
@@ -135,6 +160,9 @@ QtObject {
     preferredButtons = conf.preferredButtons ?? ["Generals Overview", "Cards Overview", "Modes Overview", "Replay"];
     //savedPassword = conf.savedPassword ?? {};
     favoriteServers = conf.favoriteServers ?? [];
+    themeIndex = Number.isInteger(conf.themeIndex) && conf.themeIndex >= 0 &&
+        conf.themeIndex < themeColors.length ? conf.themeIndex : 0;
+    darkMode = conf.darkMode === true;
     lobbyBg = conf.lobbyBg ?? Cpp.path + "/image/background";
     roomBg = conf.roomBg ?? Cpp.path + "/image/gamebg";
     bgmFile = conf.bgmFile ?? Cpp.path + "/audio/system/bgm.mp3";
@@ -203,6 +231,8 @@ QtObject {
     conf.preferredButtons = preferredButtons;
     //conf.savedPassword = savedPassword;
     conf.favoriteServers = favoriteServers;
+    conf.themeIndex = themeIndex;
+    conf.darkMode = darkMode;
     conf.lobbyBg = lobbyBg;
     conf.roomBg = roomBg;
     conf.bgmFile = bgmFile;

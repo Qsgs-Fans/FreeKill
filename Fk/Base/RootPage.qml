@@ -1,13 +1,21 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Controls.Material
 import QtQuick.Window
 
 import Fk
 import Fk.Widgets as W
+import Fk.Components.GameCommon as GameCommon
+import Fk.Pages.Common as Common
 import "Logic.js" as Logic
 
 W.PageBase {
   id: root
+  Material.theme: Config.darkMode ? Material.Dark : Material.Light
+  Material.accent: Config.accentColor
+  Material.primary: Config.accentColor
+  Material.background: Config.panelColor
+  Material.foreground: Config.inkColor
 
   property list<string> tipList: []
 
@@ -21,10 +29,26 @@ W.PageBase {
 
   onBusyChanged: busyText = "";
 
-  Image {
+  Connections {
+    target: Backend
+    ignoreUnknownSignals: true
+    function onBackgroundImported(key, url) {
+      Config.importingBackground = false;
+      if (!url || (key !== "lobbyBg" && key !== "roomBg")) {
+        App.showToast("背景导入失败，请检查文件格式和存储空间");
+        return;
+      }
+      Config[key] = url;
+      Config.saveConf();
+    }
+  }
+
+  GameCommon.BackgroundMedia {
     source: Config.lobbyBg
+    fallbackSource: Cpp.path + "/image/background"
     anchors.fill: parent
-    fillMode: Image.PreserveAspectCrop
+    visible: !(mainStack.currentItem instanceof Common.RoomPage)
+    onFailed: App.showToast("大厅背景无法播放，已显示默认背景")
   }
 
   FontLoader {
@@ -95,7 +119,7 @@ W.PageBase {
     width: parent.width
     Rectangle {
       anchors.fill: parent
-      color: "#88EEEEEE"
+      color: Config.glassColor
     }
     Text {
       anchors.centerIn: parent

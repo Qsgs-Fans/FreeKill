@@ -18,11 +18,11 @@ ListView {
     id: bg
     z: -5
     anchors.fill: parent
-    color: "#EBEBED"
+    color: Config.surfaceColor
   }
 
   highlight: Rectangle {
-    color: "#D9D9DA"
+    color: Config.selectedColor
     radius: 5
     scale: 0.9
   }
@@ -33,6 +33,8 @@ ListView {
     height: 40
 
     Text {
+      color: parent.ListView.isCurrentItem ? Config.accentColor : Config.inkColor
+      font.bold: parent.ListView.isCurrentItem
       text: Lua.tr(name)
       anchors.centerIn: parent
     }

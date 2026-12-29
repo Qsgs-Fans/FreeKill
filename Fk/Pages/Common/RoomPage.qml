@@ -22,11 +22,12 @@ Item {
   property int replayerElapsed
   property int replayerDuration
 
-  Image {
+  BackgroundMedia {
     id: bg
     source: Config.lobbyBg
+    fallbackSource: Cpp.path + "/image/background"
     anchors.fill: parent
-    fillMode: Image.PreserveAspectCrop
+    visible: gameLoader.scale < 1
 
     layer.enabled: true
     layer.effect: FastBlur {
@@ -37,7 +38,7 @@ Item {
   Rectangle {
     id: bgRect
     anchors.fill: parent
-    color: "#AFFFFFFF"
+    color: Config.glassColor
   }
 
   Rectangle {
@@ -65,6 +66,7 @@ Item {
 
     Text {
       anchors.centerIn: parent
+      color: Config.inkColor
       text: Config.headerName !== "" ? Config.headerName : Lua.tr("Click The Game Scene to back")
       font.pixelSize: 16
     }
@@ -462,17 +464,11 @@ Item {
     Behavior on y { NumberAnimation { duration: 150 } }
     Behavior on scale { NumberAnimation { duration: 150 } }
 
-    // Image {
-    //   source: Config.roomBg
-    //   anchors.fill: parent
-    //   fillMode: Image.PreserveAspectCrop
-    // }
-
-    MediaArea {
+    BackgroundMedia {
       source: Config.roomBg
+      fallbackSource: Cpp.path + "/image/gamebg"
       anchors.fill: parent
-      fillMode: Image.PreserveAspectCrop
-      pause: false
+      onFailed: App.showToast("房间背景无法播放，已显示默认背景")
     }
   }
 

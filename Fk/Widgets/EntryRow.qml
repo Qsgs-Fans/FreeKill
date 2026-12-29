@@ -1,4 +1,5 @@
 import QtQuick
+import Fk
 import QtQuick.Controls
 
 TextField {
@@ -14,7 +15,7 @@ TextField {
     z: -1
     implicitHeight: 60
     //radius: 12
-    color: "#FEFFFE"
+    color: Config.surfaceColor
 
     Rectangle {
       width: parent.width; height: parent.height

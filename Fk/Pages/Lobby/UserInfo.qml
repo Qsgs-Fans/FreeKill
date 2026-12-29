@@ -7,18 +7,66 @@ import QtQuick.Layouts
 import Fk
 
 ColumnLayout {
-  // anchors.centerIn: parent
+  spacing: 6
 
   RowLayout {
     anchors.rightMargin: 8
     spacing: 16
-    Text {
+    Label {
       text: Lua.tr("Username")
     }
-    Text {
+    Label {
       text: Self.screenName
       visible: !Config.hideScreenName
       font.pixelSize: 18
+    }
+  }
+
+  RowLayout {
+    Layout.fillWidth: true
+    spacing: 16
+    Label { Layout.preferredWidth: 100; text: "主题色"; color: Config.inkColor }
+    Row {
+      spacing: 4
+      Repeater {
+        model: Config.themeColors
+        delegate: ToolButton {
+          id: swatch
+          required property int index
+          required property var modelData
+          width: 44; height: 44
+          checked: index === Config.themeIndex
+          Accessible.name: modelData[0]
+          Accessible.role: Accessible.RadioButton
+          ToolTip.visible: hovered || down
+          ToolTip.text: modelData[0]
+          onClicked: Config.setAppearance(index, Config.darkMode)
+          background: Rectangle {
+            anchors.centerIn: parent
+            width: 38; height: 38; radius: 19
+            color: "transparent"
+            border.width: swatch.checked || swatch.visualFocus ? 2 : 0
+            border.color: swatch.visualFocus ? Config.inkColor : Config.accentColor
+            Rectangle {
+              anchors.centerIn: parent
+              width: 28; height: 28; radius: 14
+              color: swatch.modelData[Config.darkMode ? 2 : 1]
+              Text {
+                anchors.centerIn: parent
+                text: swatch.checked ? "✓" : ""
+                color: Config.darkMode ? "#171719" : "white"
+                font.pixelSize: 18
+              }
+            }
+          }
+        }
+      }
+    }
+    Label { text: Config.themeRow[0]; color: Config.accentColor; Layout.fillWidth: true }
+    Switch {
+      text: "深色模式"
+      checked: Config.darkMode
+      onToggled: Config.setAppearance(Config.themeIndex, checked)
     }
   }
 
@@ -30,7 +78,7 @@ ColumnLayout {
   RowLayout {
     anchors.rightMargin: 8
     spacing: 16
-    Text {
+    Label {
       text: Lua.tr("Avatar")
     }
     TextField {
@@ -57,7 +105,7 @@ ColumnLayout {
   RowLayout {
     anchors.rightMargin: 8
     spacing: 16
-    Text {
+    Label {
       text: Lua.tr("Old Password")
     }
     TextField {
@@ -72,7 +120,7 @@ ColumnLayout {
   RowLayout {
     anchors.rightMargin: 8
     spacing: 16
-    Text {
+    Label {
       text: Lua.tr("New Password")
     }
     TextField {

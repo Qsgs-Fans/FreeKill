@@ -29,6 +29,7 @@ Item {
       width: morePagesListView.width
 
       Text {
+        color: Config.inkColor
         text: Lua.tr(pkname)
         font.pixelSize: 18
         // font.bold: true
@@ -40,10 +41,10 @@ Item {
       Rectangle {
         Layout.fillWidth: true
         Layout.preferredHeight: 2
-        color: "black"
+        color: Config.lineColor
         gradient: Gradient {
           orientation: Gradient.Horizontal
-          GradientStop { position: 0.4; color: "black" }
+          GradientStop { position: 0.4; color: Config.lineColor }
           GradientStop { position: 0.6; color: "transparent" }
         }
       }

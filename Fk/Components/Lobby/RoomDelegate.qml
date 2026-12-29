@@ -25,8 +25,9 @@ Item {
     width: childrenRect.width + 8
     height: childrenRect.height - 2 + 16
     radius: 6
-    color: outdated ? "#CCCCCC" : "#D4E5F6"
+    color: outdated ? Config.panelColor : Config.selectedColor
     Text {
+      color: Config.accentColor
       x: 4; y: -1
       text: Lua.tr(gameMode) + ' #' + roomId
       font.strikeout: outdated
@@ -40,7 +41,7 @@ Item {
     radius: 6
     width: parent.width
     height: parent.height - roomInfoRect.height - anchors.topMargin
-    color: outdated ? "#CCCCCC" : "#D4E5F6"
+    color: outdated ? Config.panelColor : Config.selectedColor
 
     Text {
       id: roomNameText
@@ -51,7 +52,7 @@ Item {
       wrapMode: Text.WrapAnywhere
       textFormat: Text.PlainText
       text: roomName
-      // color: outdated ? "gray" : "black"
+      color: outdated ? Config.mutedColor : Config.inkColor
       font.pixelSize: 16
       font.strikeout: outdated
       // elide: Label.ElideRight
@@ -73,7 +74,7 @@ Item {
 
     Text {
       id: capacityText
-      color: (playerNum >= capacity) ? "red" : "black"
+      color: (playerNum >= capacity) ? (Config.darkMode ? "#ff9292" : "#b3261e") : Config.inkColor
       text: playerNum + "/" + capacity
       font.pixelSize: 18
       font.bold: true

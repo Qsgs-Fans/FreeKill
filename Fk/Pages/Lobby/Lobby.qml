@@ -50,7 +50,7 @@ W.PageBase {
       Layout.fillWidth: true
       Item { Layout.fillWidth: true }
       Rectangle {
-        color: "#88EEEEEE"
+        color: Config.glassColor
         radius: 4
         Layout.preferredWidth: childrenRect.width + 2
         Layout.preferredHeight: childrenRect.height - 12
@@ -124,7 +124,7 @@ W.PageBase {
     anchors.right: parent.right
     anchors.rightMargin: root.width * 0.03
     // anchors.horizontalCenter: parent.horizontalCenter
-    color: "#88EEEEEE"
+    color: Config.glassColor
     property bool chatShown: true
 
     Flickable {
@@ -139,7 +139,7 @@ W.PageBase {
       contentHeight: bulletin_info.height
       clip: true
 
-      Text {
+      Label {
         id: bulletin_info
         width: parent.width
         wrapMode: TextEdit.WordWrap
@@ -165,7 +165,7 @@ W.PageBase {
       Behavior on height { NumberAnimation { duration: 200 } }
       anchors.bottom: parent.bottom
       isLobby: true
-      color: "#88EEEEEE"
+      color: Config.glassColor
       clip: true
     }
   }
@@ -182,10 +182,10 @@ W.PageBase {
 
       gradient: Gradient {
         orientation: Gradient.Horizontal
-        GradientStop { position: 0.8; color: "white" }
+        GradientStop { position: 0.8; color: Config.panelColor }
         GradientStop { position: 1.0; color: "transparent" }
       }
-      Text {
+      Label {
         x: 16; y: 4
         font.pixelSize: 16
         text: Lua.tr("$OnlineInfo")
@@ -235,11 +235,11 @@ W.PageBase {
     dim: false
 
     background: Rectangle {
-      color: "#DDF1F1F2"
+      color: Config.glassColor
       gradient: Gradient {
         orientation: Gradient.Horizontal
         GradientStop { position: 0.0; color: "transparent" }
-        GradientStop { position: 0.2; color: "#DDF1F1F2" }
+        GradientStop { position: 0.2; color: Config.glassColor }
       }
     }
 
@@ -275,7 +275,7 @@ W.PageBase {
             id: morePagesItem
             width: morePagesListView.width
 
-            Text {
+            Label {
               text: Lua.tr(pkname)
               font.pixelSize: 18
               // font.bold: true
@@ -287,10 +287,10 @@ W.PageBase {
             Rectangle {
               Layout.fillWidth: true
               Layout.preferredHeight: 2
-              color: "black"
+              color: Config.lineColor
               gradient: Gradient {
                 orientation: Gradient.Horizontal
-                GradientStop { position: 0.4; color: "black" }
+                GradientStop { position: 0.4; color: Config.lineColor }
                 GradientStop { position: 0.6; color: "transparent" }
               }
             }
@@ -351,11 +351,11 @@ W.PageBase {
         Rectangle {
           Layout.fillWidth: true
           Layout.preferredHeight: 2
-          color: "black"
+          color: Config.lineColor
           gradient: Gradient {
             orientation: Gradient.Horizontal
             GradientStop { position: 0.4; color: "transparent" }
-            GradientStop { position: 0.6; color: "black" }
+            GradientStop { position: 0.6; color: Config.lineColor }
           }
         }
 

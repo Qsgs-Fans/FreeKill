@@ -11,17 +11,19 @@ ColumnLayout {
   RowLayout {
     anchors.rightMargin: 8
     spacing: 16
-    Text {
+    Label {
       text: Lua.tr("Lobby BG")
     }
     TextField {
       Layout.fillWidth: true
+      readOnly: true
       text: Config.lobbyBg
     }
     Button {
       text: "..."
+      enabled: !Config.importingBackground
       onClicked: {
-        fdialog.nameFilters = ["Image Files (*.jpg *.png)"];
+        fdialog.nameFilters = ["媒体文件 (*.png *.jpg *.jpeg *.webp *.gif *.mp4 *.webm *.mov *.mkv *.avi)", "所有文件 (*)"];
         fdialog.configKey = "lobbyBg";
         fdialog.open();
       }
@@ -31,17 +33,19 @@ ColumnLayout {
   RowLayout {
     anchors.rightMargin: 8
     spacing: 16
-    Text {
+    Label {
       text: Lua.tr("Room BG")
     }
     TextField {
       Layout.fillWidth: true
+      readOnly: true
       text: Config.roomBg
     }
     Button {
       text: "..."
+      enabled: !Config.importingBackground
       onClicked: {
-        fdialog.nameFilters = ["媒体文件 (*.png *.jpg *.jpeg *.gif *.mp4"];
+        fdialog.nameFilters = ["媒体文件 (*.png *.jpg *.jpeg *.webp *.gif *.mp4 *.webm *.mov *.mkv *.avi)", "所有文件 (*)"];
         fdialog.configKey = "roomBg";
         fdialog.open();
       }
@@ -51,7 +55,7 @@ ColumnLayout {
   RowLayout {
     anchors.rightMargin: 8
     spacing: 16
-    Text {
+    Label {
       text: Lua.tr("Game BGM")
     }
     TextField {
@@ -71,7 +75,7 @@ ColumnLayout {
   RowLayout {
     anchors.rightMargin: 8
     spacing: 16
-    Text {
+    Label {
       text: Lua.tr("Poster Girl")
     }
     TextField {
@@ -91,7 +95,7 @@ ColumnLayout {
   RowLayout {
     anchors.rightMargin: 8
     spacing: 16
-    Text {
+    Label {
       text: "Language"
     }
     ComboBox {
@@ -104,6 +108,21 @@ ColumnLayout {
   FileDialog {
     id: fdialog
     property string configKey
-    onAccepted: { Config[configKey] = selectedFile; }
+    onAccepted: {
+      const background = configKey === "lobbyBg" || configKey === "roomBg";
+      if (background && (Qt.platform.os === "android" || Qt.platform.os === "ios")) {
+        if (typeof Backend.importBackground === "function") {
+          Config.importingBackground = true;
+          Backend.importBackground(configKey, selectedFile, Config[configKey]);
+          return;
+        }
+        if (selectedFile.toString().startsWith("content:")) {
+          App.showToast("请更新客户端后再导入手机背景");
+          return;
+        }
+      }
+      Config[configKey] = selectedFile.toString();
+      if (background) Config.saveConf();
+    }
   }
 }

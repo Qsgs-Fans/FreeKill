@@ -28,6 +28,7 @@ Flickable {
 
     RowLayout {
       Text {
+        color: Config.inkColor
         text: Lua.tr("General Packages Help")
         font.bold: true
       }
@@ -35,6 +36,7 @@ Flickable {
 
     RowLayout {
       Text {
+        color: Config.inkColor
         text: Lua.tr("Card Packages")
         font.bold: true
       }

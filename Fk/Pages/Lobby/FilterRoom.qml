@@ -36,6 +36,7 @@ Flickable {
         anchors.rightMargin: 8
         spacing: 16
         Text {
+          color: Config.inkColor
           text: Lua.tr("Room Name")
           font.bold: true
           font.pixelSize: 14
@@ -55,6 +56,7 @@ Flickable {
         anchors.rightMargin: 8
         spacing: 16
         Text {
+          color: Config.inkColor
           text: Lua.tr("Room ID")
           font.bold: true
           font.pixelSize: 14

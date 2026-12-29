@@ -1,4 +1,5 @@
 import QtQuick
+import Fk
 import QtQuick.Controls
 import QtQuick.Layouts
 
@@ -25,7 +26,7 @@ AbstractButton {
       id: titleLayout
       x: parent.txtPadding * 2; y: parent.txtPadding
       anchors.verticalCenter: parent.verticalCenter
-      Text {
+      Label {
         text: root.title
         font {
           family: root.font.family
@@ -39,14 +40,14 @@ AbstractButton {
         elide: Text.ElideRight
       }
 
-      Text {
+      Label {
         text: root.subTitle
         visible: root.subTitle !== ""
         font {
           family: root.font.family
           pixelSize: 16
         }
-        color: "grey"
+        color: Config.mutedColor
         opacity: enabled ? 1.0 : 0.3
         horizontalAlignment: Text.AlignLeft
         verticalAlignment: Text.AlignVCenter
@@ -83,14 +84,14 @@ AbstractButton {
     id: bg
     implicitHeight: root.implicitHeight
     //radius: 12
-    color: root.down ? "#EFEFEF" : "#FEFFFE"
+    color: root.down ? Config.selectedColor : Config.surfaceColor
     Behavior on color {
       ColorAnimation {
         duration: 200
         easing.type: Easing.OutQuad
       }
     }
-    border.color: root.visualFocus ? "#E81A62" : "#EBEBEB"
+    border.color: root.visualFocus ? Config.accentColor : Config.lineColor
     border.width: root.visualFocus ? 2 : 1
 
     Rectangle {
