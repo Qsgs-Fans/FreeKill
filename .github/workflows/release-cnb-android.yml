@@ -22,8 +22,8 @@ jobs:
       GH_REPO: Qsgs-Fans/FreeKill
       # 发布前一起审核版本、CNB 构建提交与未签名 APK 摘要。禁止从手动输入指定签名内容。
       VERSION: '0.5.28'
-      SOURCE: a4867009fcc3bef7c5311cb4fd6ccbe44c7854b8
-      APK_SHA256: 953cea81a95cc0b97650ee8721127dce83831348a663cdbb7897f71aaf19fbaa
+      SOURCE: d12955fe8e2266be6fdb8dfc95f2deb603283ee9
+      APK_SHA256: 4fab73acafecf6f2b369eddae7c559ebde51418c1fd6788632a66c0ff31167f9
       CERT_SHA256: f9c304ebe2633cdb96dacc1ec90212f0c0035303e73aa027acabdf07abef7255
     defaults:
       run:
