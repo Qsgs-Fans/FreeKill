@@ -11,16 +11,31 @@ import LunarLtk
 
 W.PageBase {
   id: root
+
+  Rectangle { anchors.fill: parent; z: -10; color: Config.panelColor }
   property alias serverDialog: serverDialogLoader
 
+  component HomeAction: ToolButton {
+    id: action
+    property bool mainAction: false
+    Layout.preferredHeight: 46
+    font.pixelSize: 16
+    font.bold: mainAction
+    background: Rectangle {
+      radius: 10
+      color: action.mainAction || action.down || action.hovered ? Config.selectedColor : Config.panelColor
+      border.color: action.visualFocus ? Config.accentColor : Config.lineColor
+    }
+  }
+
   Item {
-    width: 960 * 0.8
+    width: Math.min(parent.width - 48, 960)
     height: 540 * 0.8
     anchors.centerIn: parent
 
     Item {
       id: left
-      width: 300
+      width: parent.width - 360
       height: parent.height
 
       Image {
@@ -43,16 +58,16 @@ W.PageBase {
       anchors.left: left.right
       width: parent.width - left.width
       height: parent.height
-      color: Config.glassColor
+      color: Config.surfaceColor
       radius: 16
 
       ColumnLayout {
-        width: parent.width * 0.8
-        height: parent.height * 0.8
+        width: parent.width - 44
+        height: parent.height - 96
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
         anchors.topMargin: 40
-        //spacing
+        spacing: 6
 
         Label {
           text: qsTr("Welcome back!")
@@ -60,9 +75,10 @@ W.PageBase {
           Layout.alignment: Qt.AlignHCenter
         }
 
-        Button {
+        HomeAction {
           Layout.fillWidth: true
           text: qsTr("Console start")
+          mainAction: true
           onClicked: {
             Config.serverAddr = "127.0.0.1";
             Config.serverPort = 9527;
@@ -79,7 +95,7 @@ W.PageBase {
           }
         }
 
-        Button {
+        HomeAction {
           text: qsTr("Join Server")
           Layout.fillWidth: true
           display: AbstractButton.TextBesideIcon
@@ -88,7 +104,7 @@ W.PageBase {
           }
         }
 
-        Button {
+        HomeAction {
           Layout.fillWidth: true
           text: qsTr("PackageManage")
           onClicked: {
@@ -96,7 +112,7 @@ W.PageBase {
           }
         }
 
-        Button {
+        HomeAction {
           Layout.fillWidth: true
           text: qsTr("ResourcePackManage")
           onClicked: {
@@ -104,7 +120,7 @@ W.PageBase {
           }
         }
 
-        Button {
+        HomeAction {
           Layout.fillWidth: true
           text: qsTr("Quit Game")
           onClicked: {

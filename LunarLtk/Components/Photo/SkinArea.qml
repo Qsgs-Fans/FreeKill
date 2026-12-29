@@ -119,15 +119,15 @@ Item {
         Image {
           anchors.fill: parent
           fillMode: Image.PreserveAspectCrop
-          source: root.skelData.path + root.skelData.staticBg
+          source: root.skelData.path + Ltk.encodeSkinPath(root.skelData.staticBg)
         }
       }
 
       Component {
         id: skelBg
         SkeletonAnimation {
-          atlasFile: root.skelData.path + root.skelData.atlasBgFile
-          skeletonDataFile: root.skelData.path + root.skelData.skelBgFile
+          atlasFile: root.skelData.path + Ltk.encodeSkinPath(root.skelData.atlasBgFile)
+          skeletonDataFile: root.skelData.path + Ltk.encodeSkinPath(root.skelData.skelBgFile)
           skeletonScale: root.skelData.renderScale
           spineVersion: SpineVersion.Auto
           premultipliedAlapha: false
@@ -148,8 +148,8 @@ Item {
 
       SkeletonAnimation {
         id: skel
-        atlasFile: root.skelData.path + root.skelData.atlasBodyFile
-        skeletonDataFile: root.skelData.path + root.skelData.skelBodyFile
+        atlasFile: root.skelData.path + Ltk.encodeSkinPath(root.skelData.atlasBodyFile)
+        skeletonDataFile: root.skelData.path + Ltk.encodeSkinPath(root.skelData.skelBodyFile)
         skeletonScale: root.skelData.renderScale
         spineVersion: SpineVersion.Auto
         premultipliedAlapha: false

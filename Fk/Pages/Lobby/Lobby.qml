@@ -26,42 +26,62 @@ W.PageBase {
     id: roomModel
   }
 
-  PersonalSettings {}
+  property int unreadChat: 0
+  Timer { id: opTimer; interval: 1000 }
 
-  Timer {
-    id: opTimer
-    interval: 1000
+  component LobbyAction: ToolButton {
+    id: control
+    property bool primary: false
+    Layout.preferredHeight: 34
+    leftPadding: 15
+    rightPadding: 15
+    font.pixelSize: 14
+    contentItem: Text {
+      text: control.text
+      font: control.font
+      color: control.primary ? "white" : Config.inkColor
+      opacity: control.enabled ? 1 : 0.6
+      verticalAlignment: Text.AlignVCenter
+      horizontalAlignment: Text.AlignHCenter
+    }
+    background: Rectangle {
+      radius: 9
+      color: control.primary ? Config.themeRow[1] : control.hovered || control.down ? Config.selectedColor : Config.surfaceColor
+      border.color: control.visualFocus ? Config.accentColor : Config.lineColor
+    }
   }
 
-  ColumnLayout {
-    id: roomListLayout
-    height: root.height - 72
-    y: 16
-    anchors.left: parent.left
-    anchors.leftMargin: root.width * 0.03 + root.width * 0.94 * 0.8 % roomList.cellWidth / 2
-    width: {
-      let ret = root.width * 0.94 * 0.8;
-      ret -= ret % 128;
-      return ret;
+  Rectangle {
+    anchors.fill: parent
+    gradient: Gradient {
+      GradientStop { position: 0; color: "#750a0e18" }
+      GradientStop { position: 0.11; color: "#1f0a0e18" }
+      GradientStop { position: 0.45; color: "#0f0a0e18" }
+      GradientStop { position: 1; color: "#420a0e18" }
     }
-    clip: true
+  }
 
+  Rectangle {
+    width: parent.width
+    height: 54
+    color: Config.glassColor
+    PersonalSettings {
+      x: 16
+      width: Math.max(0, headerActions.x - 26)
+      height: 54
+    }
     RowLayout {
-      Layout.fillWidth: true
-      Item { Layout.fillWidth: true }
-      Rectangle {
-        color: Config.glassColor
-        radius: 4
-        Layout.preferredWidth: childrenRect.width + 2
-        Layout.preferredHeight: childrenRect.height - 12
-        CheckBox {
-          anchors.centerIn: parent
-          id: autoFilterRoomCheck
-          checked: true
-          text: Lua.tr("Automatically Filter Room List")
-        }
+      id: headerActions
+      anchors.right: parent.right
+      anchors.rightMargin: 16
+      anchors.verticalCenter: parent.verticalCenter
+      spacing: 8
+      CheckBox {
+        id: autoFilterRoomCheck
+        checked: true
+        text: Lua.tr("Automatically Filter Room List")
       }
-      Button {
+      LobbyAction {
         Layout.alignment: Qt.AlignRight
         text: Lua.tr("Refresh Room List").arg(roomModel.count)
         enabled: !opTimer.running
@@ -74,22 +94,17 @@ W.PageBase {
         //   opTimer.start();
         //   ClientInstance.notifyServer("RefreshRoomList", "");
         // }
-        // ToolTip {
-        //   text: Lua.tr("RefreshRoomHelp")
-        //   visible: parent.hovered
-        //   delay: 1000
-        //   x: parent.width / 2 - 16
-        //   y: parent.height - 16
-        // }
+
       }
-      Button {
+      LobbyAction {
         text: Lua.tr("Filter")
         onClicked: { // 打开筛选框，在框内完成筛选，不刷新
           lobby_drawer.sourceComponent = Qt.createComponent("FilterRoom.qml"); //roomFilterDialog;
           lobby_drawer.open();
         }
       }
-      Button {
+      LobbyAction {
+        primary: true
         text: Lua.tr("Create Room")
         onClicked: {
           lobby_drawer.sourceComponent =
@@ -99,101 +114,111 @@ W.PageBase {
           Config.replaying = false;
         }
       }
-    }
-
-    GridView {
-      id: roomList
-      cellWidth: 280
-      cellHeight: 88
-      Layout.fillHeight: true
-      Layout.fillWidth: true
-      ScrollBar.vertical: ScrollBar {}
-      delegate: RoomDelegate {
-        timer: opTimer
+      LobbyAction {
+        id: exitButton
+        text: Lua.tr("Exit Lobby")
+        onClicked: {
+          App.showToast("Goodbye.");
+          Config.saveConf();
+          Cpp.quitLobby();
+          // 清空页面栈回到主界面(Init)，防止栈内残留的旧 Lobby/房间页导致退回旧页面
+          App.backToStart();
+        }
       }
-      clip: true
-      model: roomModel
     }
+  }
+
+  GridView {
+    id: roomList
+    x: 16; y: 66
+    width: serverInfoLayout.x - x - 6
+    height: parent.height - 120
+    cellWidth: Math.floor(width / Math.max(4, Math.floor(width / 210)))
+    cellHeight: 68
+    ScrollBar.vertical: ScrollBar {}
+    delegate: RoomDelegate { timer: opTimer }
+    clip: true
+    model: roomModel
   }
 
   Rectangle {
     id: serverInfoLayout
-    height: root.height - 112
-    y: 56
-    width: root.width * 0.94 * 0.2
+    y: 66
+    width: 300
+    height: parent.height - 120
     anchors.right: parent.right
-    anchors.rightMargin: root.width * 0.03
-    // anchors.horizontalCenter: parent.horizontalCenter
-    color: Config.glassColor
-    property bool chatShown: true
-
+    anchors.rightMargin: 16
+    radius: 16
+    color: Qt.alpha(Config.surfaceColor, 0.84)
+    border.color: Config.lineColor
+    Label {
+      x: 16; y: 12
+      text: "服务器公告"
+      font.pixelSize: 16
+      font.bold: true
+    }
+    Rectangle { y: 44; height: 1; width: parent.width; color: Config.lineColor }
     Flickable {
       ScrollBar.vertical: ScrollBar {}
-      anchors.horizontalCenter: parent.horizontalCenter
-      anchors.top: parent.top
-      anchors.topMargin: 10
-      flickableDirection: Flickable.VerticalFlick
-      width: parent.width - 10
-      height: parent.height - 10 - (parent.chatShown ? 200 : 0)
-      Behavior on height { NumberAnimation { duration: 200 } }
+      x: 16; y: 52
+      width: parent.width - 26
+      height: parent.height - 64
       contentHeight: bulletin_info.height
       clip: true
-
       Label {
         id: bulletin_info
-        width: parent.width
-        wrapMode: TextEdit.WordWrap
+        width: parent.width - 6
+        wrapMode: Text.Wrap
         textFormat: Text.MarkdownText
-        text: Config.serverMotd + "\n\n___\n\n" + Lua.tr('Bulletin Info')
-        onLinkActivated: (link) => Qt.openUrlExternally(link);
+        text: Config.serverMotd + "\n\n___\n\n" + Lua.tr("Bulletin Info")
+        onLinkActivated: link => Qt.openUrlExternally(link)
       }
-    }
-
-    MetroButton {
-      text: "🗨️" + (parent.chatShown ? "➖" : "➕")
-      anchors.horizontalCenter: parent.horizontalCenter
-      anchors.bottom: lobbyChat.top
-      onClicked: {
-        parent.chatShown = !parent.chatShown
-      }
-    }
-
-    ChatBox {
-      id: lobbyChat
-      width: parent.width
-      height: parent.chatShown ? 200 : 0
-      Behavior on height { NumberAnimation { duration: 200 } }
-      anchors.bottom: parent.bottom
-      isLobby: true
-      color: Config.glassColor
-      clip: true
     }
   }
 
-  RowLayout {
-    id: buttonRow
-    anchors.left: parent.left
-    anchors.bottom: parent.bottom
-    width: parent.width
-
-    Rectangle {
-      Layout.preferredHeight: 54
-      Layout.preferredWidth: childrenRect.width + 72
-
-      gradient: Gradient {
-        orientation: Gradient.Horizontal
-        GradientStop { position: 0.8; color: Config.panelColor }
-        GradientStop { position: 1.0; color: "transparent" }
-      }
-      Label {
-        x: 16; y: 4
-        font.pixelSize: 16
-        text: Lua.tr("$OnlineInfo")
-          .arg(lobbyPlayerNum).arg(serverPlayerNum) + "\n"
-          + "Powered by FreeKill " + FkVersion
+  Popup {
+    id: chatPanel
+    parent: Overlay.overlay
+    readonly property real uiScale: Config.winScale || 1
+    transformOrigin: Popup.BottomLeft
+    width: Math.min(344 * uiScale, parent.width - 32 * uiScale)
+    height: Math.min(304 * uiScale, parent.height - 120 * uiScale)
+    x: 16 * uiScale
+    y: parent.height - height - 54 * uiScale
+    padding: 10 * uiScale
+    onOpened: root.unreadChat = 0
+    background: Rectangle { color: Config.surfaceColor; radius: 16 * chatPanel.uiScale; border.color: Config.lineColor }
+    contentItem: Item {
+      ChatBox {
+        id: lobbyChat
+        transformOrigin: Item.TopLeft
+        scale: chatPanel.uiScale
+        width: parent.width / scale
+        height: parent.height / scale
+        isLobby: true
+        color: Config.surfaceColor
+        clip: true
       }
     }
+  }
 
+  Rectangle { width: parent.width; height: 42; anchors.bottom: parent.bottom; color: Config.glassColor }
+  RowLayout {
+    id: buttonRow
+    x: 16; width: parent.width - 32; height: 42
+    anchors.bottom: parent.bottom
+    ToolButton {
+      text: "大厅聊天  " + root.lobbyPlayerNum
+      onClicked: chatPanel.visible ? chatPanel.close() : chatPanel.open()
+      background: Rectangle { radius: 16; color: Config.selectedColor }
+      Layout.preferredHeight: 32
+      Rectangle {
+        visible: root.unreadChat > 0
+        anchors.right: parent.right
+        width: 9; height: 9; radius: 5; color: "#e5484d"
+      }
+    }
+    Label { text: "总在线  " + root.serverPlayerNum; font.pixelSize: 13; color: Config.mutedColor }
     Item { Layout.fillWidth: true }
 
     Repeater {
@@ -205,7 +230,9 @@ W.PageBase {
         text: Lua.tr(name)
         font.bold: true
         icon.source: iconUrl
-        plainButton: false
+        plainButton: true
+        Layout.preferredHeight: 34
+        backgroundColor: "transparent"
 
         onClicked: root.handleClickButton(model)
       }
@@ -213,8 +240,10 @@ W.PageBase {
 
     W.ButtonContent {
       Layout.alignment: Qt.AlignVCenter
-      plainButton: false
-      text: "更多..."
+      plainButton: true
+        Layout.preferredHeight: 34
+        backgroundColor: "transparent"
+      text: "更多"
       font.bold: true
       icon.source: Cpp.path + "/image/symbolic/categories/emoji-symbols-symbolic.svg"
       onClicked: {
@@ -378,21 +407,6 @@ W.PageBase {
     }
   }
 
-  Button {
-    id: exitButton
-    anchors.right: parent.right
-    text: Lua.tr("Exit Lobby")
-    display: AbstractButton.TextBesideIcon
-    icon.name: "application-exit"
-    onClicked: {
-      App.showToast("Goodbye.");
-      Config.saveConf();
-      Cpp.quitLobby();
-      // 清空页面栈回到主界面(Init)，防止栈内残留的旧 Lobby/房间页导致退回旧页面
-      App.backToStart();
-    }
-  }
-
   W.PopupLoader {
     id: lobby_drawer
     padding: 0
@@ -432,6 +446,7 @@ W.PageBase {
       `<img src="${Cpp.path}/image/emoji/$1.png" height="24" width="24" />`);
     raw.msg = raw.msg.replace(/\{emoji([0-9]+)\}/g,
       `<img src="${Cpp.path}/image/emoji/$1.png" height="24" width="24" />`);
+    if (!chatPanel.visible) root.unreadChat++;
     lobbyChat.append(msg);
     danmu.sendLog("<b>" + raw.userName + "</b>: " + raw.msg);
   }

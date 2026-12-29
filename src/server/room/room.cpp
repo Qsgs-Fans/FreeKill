@@ -103,7 +103,8 @@ ServerPlayer *Room::getOwner() const { return owner; }
 void Room::setOwner(ServerPlayer *owner) {
   this->owner = owner;
   if (!owner) return;
-  QCborArray arr { owner->getId() };
+  // 与 ASIO 保持一致，追加服务器分配的房间号，兼容只读取第一项的客户端。
+  QCborArray arr { owner->getId(), getId() };
   broadcast("RoomOwner", arr.toCborValue().toCbor());
 }
 
@@ -181,7 +182,7 @@ void Room::addPlayer(ServerPlayer *player) {
   }
 
   if (this->owner != nullptr) {
-    arr = { this->owner->getId() };
+    arr = { this->owner->getId(), getId() };
     player->doNotify("RoomOwner", arr.toCborValue().toCbor());
   }
 
@@ -340,7 +341,7 @@ void Room::addObserver(ServerPlayer *player) {
     }.toCborValue().toCbor());
 
  	  if (owner) {
-	    player->doNotify("RoomOwner", QCborArray { owner->getId() } .toCborValue().toCbor());
+	    player->doNotify("RoomOwner", QCborArray { owner->getId(), getId() }.toCborValue().toCbor());
 	  }
   }
 }

@@ -32,7 +32,7 @@ BasicItem {
   Rectangle {
     id: backRotateRect
     anchors.fill: parent
-    color: '#e8bad8c9'
+    color: Config.selectedColor
     radius: 10
     rotation: root.hasPlayer ? 5 : 0
     Behavior on rotation {
@@ -43,7 +43,7 @@ BasicItem {
   Rectangle {
     id: bg
     anchors.fill: parent
-    color: '#efe9e9e6'
+    color: Config.surfaceColor
     border.width: root.hasPlayer ? 1 : 0
     border.color: '#4e7963'
     radius: 10
@@ -53,7 +53,7 @@ BasicItem {
       width: root.hasPlayer ? parent.width - 2 : 0
       height: 17
       x: 1; y: 9
-      color: '#efced5dd'
+      color: Config.selectedColor
       Behavior on width {
         NumberAnimation{ easing.type: Easing.OutCubic; duration: 300 }
       }
@@ -61,7 +61,7 @@ BasicItem {
 
     Rectangle {
       anchors.fill: parent
-      color: '#008165'
+      color: Config.accentColor
       opacity: root.hasPlayer ? 0 : 0.15
       radius: 10
       Behavior on opacity {
@@ -162,6 +162,7 @@ BasicItem {
 
   Text {
     id: screenNameText
+    color: Config.inkColor
     text: root.screenName
     // visible: !Config.hideScreenName
     font.pixelSize: 14

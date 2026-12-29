@@ -37,7 +37,7 @@ W.PageBase {
         id: skinCount
         text: Lua.tr("Skins Count: ")
         font.bold: true
-        color: '#979797'
+        color: Config.mutedColor
         font.pixelSize: 30
       }
       Text {
@@ -45,14 +45,14 @@ W.PageBase {
           return `${root.skins.length - root.unsolvedSkins.length} / ${root.skins.length}`
         }
         font.bold: true
-        color: '#979797'
+        color: Config.mutedColor
         font.pixelSize: 30
       }
       Text {
         Layout.leftMargin: 50
         text: Lua.tr("Download Threads: ") + String(root.maxConcurrent)
         font.bold: true
-        color: '#585858'
+        color: Config.mutedColor
         font.pixelSize: 22
       }
     }
@@ -61,7 +61,7 @@ W.PageBase {
       Layout.fillWidth: true
       color: "transparent"
       border.width: 2
-      border.color: '#535353'
+      border.color: Config.lineColor
       radius: 5
 
       LogEdit {
@@ -99,7 +99,9 @@ W.PageBase {
     target: Backend
     function onAssetsDownloadFinished(ok, path, error) {
       const doneIdx = downloadPool.findIndex(f => f.dest === path);
-      const idx = doneIdx >= 0 ? doneIdx + 1 : poolIdx + 1;
+      if (doneIdx < 0 || doneIdx >= poolIdx || downloadPool[doneIdx].finished) return;
+      downloadPool[doneIdx].finished = true;
+      const idx = doneIdx + 1;
       if (ok) {
         const spl = path.split("/")
         root.addLog(`<font color='green'><b>${Lua.tr("Download Success")}[${idx}/${downloadPool.length}]</b></font>: ${Lua.tr(spl[spl.length - 1] ?? path)}  ${spl}`)
@@ -114,7 +116,7 @@ W.PageBase {
     activeCount--;
     const doneIdx = downloadPool.findIndex(f => f.dest === path);
     if (doneIdx >= 0 && !ok) {
-      skinResults[downloadPool[doneIdx].skinIdx] = false;
+      for (const i of downloadPool[doneIdx].skinIndices) skinResults[i] = false;
     }
     if (pause) {
       addLog(Lua.tr("Skin Downloading Paused"));
@@ -146,6 +148,7 @@ W.PageBase {
     activeCount = 0;
 
     downloadPool = generateFiles();
+    if (!downloadPool.length) { allFinished(); return; }
     for (let i = 0; i < Math.min(maxConcurrent, downloadPool.length); i++) {
       pumpDownload();
     }
@@ -153,31 +156,31 @@ W.PageBase {
 
   function downloadFile(file) {
     root.addLog(`${Lua.tr("Downloading: ")}${file.path + file.fileName}`);
-    Fs.downloadFileToAssets(file.path + file.fileName, file.dest);
+    Fs.downloadFileToAssets(file.path + Ltk.encodeSkinPath(file.fileName), file.dest);
+  }
+
+  function missingFiles(skin) {
+    if (!/^https?:\/\//.test(skin.path)) return [];
+    const type = skin.is_skel ? "skel" : "skins";
+    const dir = `lunarltk/${type}/${Ltk.urlToBase62(skin.path)}/`;
+    const names = skin.is_skel ? skin.files : [skin.name];
+    return names.filter(name => !Fs.resolveFile(`${Cpp.path}/assets/${dir}${Ltk.encodeSkinPath(name)}`))
+      .map(name => ({path: skin.path, fileName: name, dest: dir + name}));
   }
 
   function generateFiles() {
-    const files = [];
-    for (let i = 0; i < currentDownloadArr.length; i++) {
-      const skin = currentDownloadArr[i];
-      const hash = Ltk.urlToBase62(skin.path)
-      if (skin.is_skel) {
-        skin.files.forEach(f => files.push({
-          path: skin.path,
-          fileName: f,
-          dest: `lunarltk/skel/${hash}/${f}`,
-          skinIdx: i
-        }))
-      } else {
-        files.push({
-          path: skin.path,
-          fileName: skin.name,
-          dest: `lunarltk/skins/${hash}/${skin.name}`,
-          skinIdx: i
-        })
+    // 多个皮肤共享贴图时，下载器只对同一目标回调一次。
+    const jobs = new Map();
+    currentDownloadArr.forEach((skin, i) => {
+      for (const file of missingFiles(skin)) {
+        if (!jobs.has(file.dest)) {
+          file.skinIndices = [];
+          jobs.set(file.dest, file);
+        }
+        jobs.get(file.dest).skinIndices.push(i);
       }
-    }
-    return files
+    });
+    return Array.from(jobs.values());
   }
 
   function pumpDownload() {
@@ -204,19 +207,8 @@ W.PageBase {
     end)()`) ?? []
   }
 
-  function getUnsolvedSkins(_skins) {
-    return root.skins.filter(s => {
-      const hash = Ltk.urlToBase62(s.path)
-      if (!s.path.startsWith("http://") && !s.path.startsWith("https://")) return false;
-      if (s.is_skel) {
-        for (const f of s.files) {
-          if (!Fs.resolveFile(`${Cpp.path}/assets/lunarltk/skel/${hash}/${f}`)) return false;
-        }
-        return false
-      } else {
-        return !Fs.resolveFile(`${Cpp.path}/assets/lunarltk/skins/${hash}/${s.name}`)
-      }
-    })
+  function getUnsolvedSkins(items) {
+    return items.filter(s => missingFiles(s).length > 0);
   }
 
   function addLog(msg) {

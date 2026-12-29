@@ -67,44 +67,59 @@ QmlBackend::~QmlBackend() {
   Backend = nullptr;
 }
 
+namespace {
+
+// 将本地路径或 file:// URL 规范为文件系统路径，保留文件名中的 '#' 与 '?' 而不被 QUrl 截断
+QString localPathFromString(const QString &raw) {
+  if (!raw.startsWith(QLatin1String("file:"), Qt::CaseInsensitive))
+    return raw;
+
+  QString normalized = raw;
+#ifdef Q_OS_WIN
+  // 兼容历史上把 file:///C:/... 改写为 file://C:/... 的传入形式
+  if (normalized.startsWith(QLatin1String("file://"), Qt::CaseInsensitive) &&
+      !normalized.startsWith(QLatin1String("file:///"), Qt::CaseInsensitive) &&
+      normalized.size() >= 9 && normalized.at(8) == QLatin1Char(':')) {
+    normalized.insert(7, QLatin1Char('/'));
+  }
+#endif
+
+  const QUrl url(normalized);
+  QString path = url.toLocalFile();
+  if (!url.isValid() || path.isEmpty())
+    return {};
+  // QML 直接字符串拼接 file:///.../BeiJing#1.skel 时，'#'/'?' 未编码会被 QUrl 拆为 query/fragment
+  if (url.hasQuery())
+    path += QLatin1Char('?') + url.query(QUrl::FullyDecoded);
+  if (url.hasFragment())
+    path += QLatin1Char('#') + url.fragment(QUrl::FullyDecoded);
+  return path;
+}
+
+} // namespace
+
 void QmlBackend::cd(const QString &path) { QDir::setCurrent(path); }
 
 QStringList QmlBackend::ls(const QString &dir) {
-  QString d = dir;
-#ifdef Q_OS_WIN
-  if (d.startsWith("file:///"))
-    d.replace(0, 8, "file://");
-#endif
-  return QDir(QUrl(d).path())
+  return QDir(localPathFromString(dir))
       .entryList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot);
 }
 
 QString QmlBackend::pwd() { return QDir::currentPath(); }
 
 bool QmlBackend::exists(const QString &file) {
-  QString s = file;
-#ifdef Q_OS_WIN
-  if (s.startsWith("file:///"))
-    s.replace(0, 8, "file://");
-#endif
-  return QFile::exists(QUrl(s).path());
+  return QFile::exists(localPathFromString(file));
 }
 
 bool QmlBackend::isDir(const QString &file) {
-  return QFileInfo(QUrl(file).path()).isDir();
+  return QFileInfo(localPathFromString(file)).isDir();
 }
 
 QJsonObject QmlBackend::readJsonObjectFromFile(const QString &file) {
   QJsonObject jsonObject;
-  QString s = file;
-
-#ifdef Q_OS_WIN
-  if (s.startsWith("file:///"))
-    s.replace(0, 8, "file://");
-#endif
 
   // Open the file
-  QFile jsonFile(QUrl(s).path());
+  QFile jsonFile(localPathFromString(file));
   if (!jsonFile.open(QIODevice::ReadOnly)) {
     qWarning() << "Failed to open file:" << file;
     return jsonObject; // Return empty object on failure
@@ -139,12 +154,7 @@ QString assetsRootPath() {
 
 // 将 path 解析为 assets 目录内的绝对路径，若越界或非法则返回空串
 QString resolveAssetsPath(const QString &path) {
-  QString p = path;
-#ifdef Q_OS_WIN
-  if (p.startsWith("file:///"))
-    p.replace(0, 8, "file://");
-#endif
-  p = QUrl(p).path();
+  const QString p = localPathFromString(path);
   if (p.isEmpty())
     return QString();
 

@@ -501,6 +501,11 @@ QtObject {
   }
 
   // 获得完整的皮肤地址，如果为远程链接则下载到assets文件夹
+  // 只在构造 URL 时编码，下载目标保留原始文件名。
+  function encodeSkinPath(file) {
+    return String(file).split("/").map(encodeURIComponent).join("/");
+  }
+
   function getFullSkinPath(general, name) {
     if (!general || !name) return "";
     const skin = getSkinByName(general, name)
@@ -508,25 +513,21 @@ QtObject {
     if (skin.is_skel) return "";
 
     if (skin.path.startsWith("http")) {
-      const hash = urlToBase62(skin.path)
-      if (Fs.resolveFile(`${Cpp.path}/assets/lunarltk/skins/${hash}/${skin.name}`)) {
-        return `${Cpp.path}/assets/lunarltk/skins/${hash}/${skin.name}`
-      }
-      Fs.downloadFileToAssets(
-      skin.path + skin.name,
-      `lunarltk/skins/${hash}/${skin.name}`
-      )
-      return skin.path + skin.name
+      const dest = `lunarltk/skins/${urlToBase62(skin.path)}/${skin.name}`;
+      const local = `${Cpp.path}/assets/${encodeSkinPath(dest)}`;
+      if (Fs.resolveFile(local)) return local;
+      const remote = skin.path + encodeSkinPath(skin.name);
+      Fs.downloadFileToAssets(remote, dest);
+      return remote;
     }
-
-    return Cpp.path + "/" + skin.path + skin.name
+    return Cpp.path + "/" + encodeSkinPath(skin.path + skin.name);
   }
 
   function getSkeletonSkinData(general, name) {
     const skin = getSkinByName(general, name);
     if (!skin?.is_skel) return;
     const isRemoteFile = skin.path.startsWith("http://") || skin.path.startsWith("https://")
-    let path = (Cpp.path + "/" + skin.path + (skin.path.endsWith("/") ? "" : "/"));
+    let path = Cpp.path + "/" + encodeSkinPath(skin.path) + (skin.path.endsWith("/") ? "" : "/");
     const atlasBgFile = skin.bg + ".atlas";
     const skelBgFile = skin.bg + (skin.files.includes(skin.bg + ".skel") ? ".skel" : ".json");
     const atlasBodyFile = skin.body + ".atlas";
@@ -537,10 +538,10 @@ QtObject {
       const hash = urlToBase62(skin.path);
       path = `${Cpp.path}/assets/lunarltk/skel/${hash}/`;
       for (const n of skin.files) {
-        if (!Fs.resolveFile(`${Cpp.path}/assets/lunarltk/skel/${hash}/${n}`)) {
+        if (!Fs.resolveFile(path + encodeSkinPath(n))) {
           suc = false;
           Fs.downloadFileToAssets(
-          skin.path + n,
+          skin.path + encodeSkinPath(n),
           `lunarltk/skel/${hash}/${n}`
           )
         }

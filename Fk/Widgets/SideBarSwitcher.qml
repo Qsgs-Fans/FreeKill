@@ -23,14 +23,14 @@ ListView {
 
   highlight: Rectangle {
     color: Config.selectedColor
-    radius: 5
+    radius: 16
     scale: 0.9
   }
-  highlightMoveDuration: 500
+  highlightMoveDuration: 150
 
   delegate: Item {
     width: root.width
-    height: 40
+    height: 46
 
     Text {
       color: parent.ListView.isCurrentItem ? Config.accentColor : Config.inkColor

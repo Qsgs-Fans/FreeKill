@@ -14,7 +14,7 @@ W.PreferencePage {
   Text {
     text: Lua.tr("No available UI package")
     font.bold: true
-    color: '#979797'
+    color: Config.mutedColor
     font.pixelSize: 30
     visible: boardGameUI.visibleBoardgames.length === 0
   }

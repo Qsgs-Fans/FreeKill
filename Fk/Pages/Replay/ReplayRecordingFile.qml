@@ -12,12 +12,14 @@ import Fk.Widgets as W
 Item {
   id: root
 
+  Rectangle { anchors.fill: parent; z: -10; color: Config.panelColor }
+
   Rectangle {
     id: replayList
     width: parent.width - replayDetail.width - 20
     height: parent.height - 20
     y: 10
-    color: "#A0EFEFEF"
+    color: Config.surfaceColor
     radius: 8
     clip: true
 
@@ -25,7 +27,7 @@ Item {
       id: list
       clip: true
       anchors.fill: parent
-      highlight: Rectangle { color: "lightsteelblue"; radius: 5 }
+      highlight: Rectangle { color: Config.selectedColor; radius: 5 }
       highlightMoveDuration: 300
       model: ListModel {
         id: model
@@ -48,6 +50,7 @@ Item {
           anchors.leftMargin: 8
           anchors.topMargin: 12
           Text {
+            color: Config.inkColor
             text: {
               const win = winner.split("+").indexOf(role) !== -1;
               const winStr = win ? Lua.tr("Game Win") : Lua.tr("Game Lose");
@@ -58,6 +61,7 @@ Item {
             textFormat: Text.RichText
           }
           Text {
+            color: Config.inkColor
             text: {
               const y = repDate.slice(0,4);
               const month = repDate.slice(4,6);
@@ -73,6 +77,7 @@ Item {
         }
 
         Text {
+          color: Config.inkColor
           text: query?.my_comment ?? ""
           font.pixelSize: 20
           anchors.right: parent.right
@@ -101,7 +106,7 @@ Item {
     y: 10
     anchors.right: parent.right
     anchors.rightMargin: 10
-    color: "#88EEEEEE"
+    color: Config.surfaceColor
     radius: 8
 
     Flickable {

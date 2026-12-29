@@ -10,12 +10,14 @@ import Fk.Widgets as W
 W.PageBase {
   id: root
 
+  Rectangle { anchors.fill: parent; z: -10; color: Config.panelColor }
+
   RowLayout {
     anchors.fill: parent
     spacing: 10
 
     Rectangle {
-      color: "#88EEEEEE"
+      color: Config.surfaceColor
       radius: 6
       width: parent.width * 0.2
       height: parent.height
@@ -29,12 +31,13 @@ W.PageBase {
         model: ListModel {
           id: modeList
         }
-        highlight: Rectangle { color: "#E91E63"; radius: 5 }
+        highlight: Rectangle { color: Config.selectedColor; radius: 5 }
         delegate: Item {
           width: parent.width
           height: 40
 
           Text {
+            color: Config.inkColor
             text: name
             anchors.centerIn: parent
           }
@@ -52,7 +55,7 @@ W.PageBase {
     Rectangle {
       Layout.fillWidth: true
       Layout.fillHeight: true
-      color: "#88EEEEEE"
+      color: Config.surfaceColor
       Flickable {
         id: detailFlickable
         width: parent.width - 16
@@ -64,6 +67,7 @@ W.PageBase {
 
         Text {
           id: modeDesc
+          color: Config.inkColor
           width: parent.width - 16
           wrapMode: Text.WordWrap
           text: Lua.tr(":" + modeList.get(listView.currentIndex).orig_name)

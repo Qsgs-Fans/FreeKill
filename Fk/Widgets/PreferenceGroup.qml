@@ -1,4 +1,5 @@
 import QtQuick
+import Fk
 import QtQuick.Layouts
 
 ColumnLayout {
@@ -17,6 +18,7 @@ ColumnLayout {
       x: 4
       anchors.verticalCenter: parent.verticalCenter
       Text {
+        color: Config.inkColor
         text: root.title
         font {
           pixelSize: 14
@@ -35,7 +37,7 @@ ColumnLayout {
         font {
           pixelSize: 12
         }
-        color: "grey"
+        color: Config.mutedColor
         Layout.preferredHeight: 16
         opacity: enabled ? 1.0 : 0.3
         horizontalAlignment: Text.AlignHCenter

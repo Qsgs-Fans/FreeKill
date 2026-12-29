@@ -2,6 +2,7 @@ import QtQuick
 import Fk
 
 TextEdit {
+  color: Config.inkColor
   font.pixelSize: 18
 
   readOnly: true

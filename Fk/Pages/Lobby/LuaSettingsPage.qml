@@ -26,7 +26,7 @@ Item {
     anchors.centerIn: root
     text: "没有可配置项"
     font.pixelSize: 40
-    color: "grey"
+    color: Config.mutedColor
     visible: root.dynamicChildObject.length === 0
   }
 

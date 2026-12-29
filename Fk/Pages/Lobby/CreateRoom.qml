@@ -19,7 +19,7 @@ Item {
 
   W.SideBarSwitcher {
     id: bar
-    width: 200
+    width: 172
     height: parent.height
     model: ListModel {
       ListElement { name: "General Settings" }

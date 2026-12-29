@@ -30,7 +30,7 @@ Item {
   onGeneralChanged: {
     root.updateGeneral();
     isFavor = Config.favoriteGenerals.includes(general);
-    detailSwipeView.currentItem?.item?.update()
+    detailSwipeView.currentItem?.item?.update?.()
   }
 
   function updateGeneral() {
@@ -69,6 +69,7 @@ Item {
         anchors.bottomMargin: audioTextMarginV
         Text {
           id: skillAudioName
+          color: Config.inkColor
           width: parent.width
           text: {
             return Lua.tr(skillAudioItem.name) + (skillAudioItem.idx ? " (" + skillAudioItem.idx.toString() + ")"
@@ -79,6 +80,7 @@ Item {
         }
         Text {
           id: skillAudio
+          color: Config.inkColor
           width: parent.width
           text: {
             const orig = '$' + skillAudioItem.name + (skillAudioItem.specific ? '_' + detailGeneralCard.dataModel.name : "")
@@ -164,77 +166,114 @@ Item {
     }
   }
 
-  ColumnLayout {
-    id: generalInfo
-    x: 5
-    y: 10
-    width: 150
+  readonly property int railWidth: Math.max(110, Math.min(124, width * 0.14))
+  readonly property color relatedInk: Config.darkMode ? "#a4d5ff" : "#335673"
+  readonly property var sections: [
+    [Lua.tr("skill"), "actions/view-list"],
+    [Lua.tr("Audio Text"), "status/audio-volume-high"],
+    [Lua.tr("General Statistics Overview"), "categories/applications-science"],
+    [Lua.tr("Other Same Name Generals"), "legacy/system-users"],
+    [Lua.tr("Skill Source Code"), "mimetypes/text-x-generic"]
+  ]
+
+  Timer { id: opTimer; interval: 4000 }
+
+  Rectangle {
+    anchors.fill: parent
+    anchors.leftMargin: 48
+    radius: 20
+    color: Config.surfaceColor
+  }
+
+  Item {
+    id: photoFrameWrap
+    x: 6; y: 2
+    width: Math.min(root.railWidth + 42, (root.height - 5 * tabs.rowHeight - 24) * 93 / 130)
+    height: width * 130 / 93
+    rotation: -2
+
     GeneralCardItem {
       id: detailGeneralCard
       dataModel: Ltk.createGeneralCardModel("caocao")
-      scale: 1.5; transformOrigin: Item.TopLeft
+      anchors.centerIn: parent
+      scale: Math.min(parent.width / width, parent.height / height)
+      autoBack: false
+      enabled: false
     }
+  }
 
-    Item { Layout.preferredHeight: 130 * 0.5 }
-
-    Text {
-      Layout.fillWidth: true
-      wrapMode: Text.WordWrap
-      textFormat: TextEdit.RichText
-      font.pixelSize: 16
-      lineHeight: 21
-      lineHeightMode: Text.FixedHeight
-      function trans(str) {
-        const ret = Lua.tr(str);
-        if (ret === str) {
-          return Lua.tr("Official");
+  Column {
+    id: tabs
+    x: 56; y: photoFrameWrap.height + 15
+    width: root.railWidth
+    readonly property int rowHeight: Math.min(38, Math.floor(root.height / 11.7))
+    Repeater {
+      model: root.sections
+      delegate: ToolButton {
+        id: tab
+        required property int index
+        required property var modelData
+        width: tabs.width
+        height: tabs.rowHeight
+        checked: detailSwipeView.currentIndex === index
+        onClicked: detailSwipeView.currentIndex = index
+        text: modelData[0]
+        icon.source: Cpp.path + "/image/symbolic/" + modelData[1] + "-symbolic.svg"
+        icon.width: 16; icon.height: 16
+        icon.color: checked ? Config.accentColor : Config.mutedColor
+        font.pixelSize: 13
+        font.bold: checked
+        leftPadding: 10
+        rightPadding: 8
+        background: Rectangle {
+          radius: 9
+          color: tab.checked || tab.hovered || tab.visualFocus ? Config.selectedColor : "transparent"
+          Rectangle {
+            width: 12; height: parent.height; anchors.right: parent.right
+            color: parent.color
+          }
         }
-        return ret;
-      }
-      text: {
-        const general = root.general;
-        const gdata = Ltk.getGeneralData(general);
-        let ret = [
-          Lua.tr(gdata.package),
-          Lua.tr("Title") + ": " + trans("#" + general),
-          Lua.tr("Designer") + ": " + trans("designer:" + general),
-          Lua.tr("Voice Actor") + ": " + trans("cv:" + general),
-          Lua.tr("Illustrator") + ": " + trans("illustrator:" + general),
-        ].join("<br>");
-        if (gdata.hidden) {
-          ret += "<br><font color=\"grey\">" + Lua.tr("Hidden General") + "</font>";
-        }
-        return ret;
       }
     }
+  }
 
-    Timer {
-      id: opTimer
-      interval: 4000
+  component DetailAction: ToolButton {
+    id: action
+    required property string iconKey
+    required property int kind
+    Layout.fillWidth: true
+    Layout.preferredWidth: 148
+    Layout.maximumWidth: 164
+    Layout.minimumWidth: 0
+    Layout.preferredHeight: 34
+    icon.source: Cpp.path + "/image/symbolic/" + iconKey + "-symbolic.svg"
+    icon.width: 16; icon.height: 16
+    icon.color: Config.accentColor
+    font.pixelSize: 14
+    font.bold: kind === 0
+    opacity: enabled ? 1 : 0.55
+    background: Rectangle {
+      radius: 8
+      color: action.down || action.hovered || action.kind === 0 ? Config.selectedColor : "transparent"
+      border.color: action.visualFocus ? Config.accentColor : action.kind === 1 ? Config.lineColor : "transparent"
     }
+  }
 
-    W.ButtonContent {
-      Layout.preferredWidth: 130
-      Layout.preferredHeight: 25
-      plainButton: false
-      text: Lua.tr("Set as Avatar")
-      visible: root.canSetAvatar
-      enabled: detailGeneralCard.dataModel.name !== "" && !opTimer.running
-      && Cpp.self.avatar !== detailGeneralCard.dataModel.name
-      onClicked: {
-        App.setBusy(true);
-        opTimer.start();
-        ClientInstance.notifyServer(
-          "UpdateAvatar",
-          detailGeneralCard.dataModel.name
-        );
-      }
+  RowLayout {
+    anchors { left: content.left; right: content.right; bottom: parent.bottom; bottomMargin: 10 }
+    spacing: 10
+    Item { Layout.fillWidth: true }
+    DetailAction {
+      iconKey: "mimetypes/image-x-generic"
+      kind: 2
+      text: Lua.tr("Check Skins")
+      visible: Ltk.getSkinNamesByGeneral(root.general).length > 0
+
+      onClicked: detailSwipeView.currentIndex = 5
     }
-
-    W.ButtonContent {
-      Layout.preferredWidth: 130
-      Layout.preferredHeight: 25
-      plainButton: false
+    DetailAction {
+      iconKey: root.isFavor ? "status/starred" : "status/non-starred"
+      kind: 1
       text: root.isFavor ? Lua.tr("Remove from Favorite") : Lua.tr("Set as Favorite")
       onClicked: {
         const g = root.general;
@@ -248,29 +287,34 @@ Item {
         root.isFavor = fav.includes(g);
       }
     }
-
-    W.ButtonContent {
-      Layout.preferredWidth: 130
-      Layout.preferredHeight: 25
-      plainButton: false
-      text: Lua.tr("Check Skins")
-      visible: Ltk.getSkinNamesByGeneral(root.general).length > 0
-
+    DetailAction {
+      iconKey: "status/avatar-default"
+      kind: 0
+      text: Lua.tr("Set as Avatar")
+      visible: root.canSetAvatar
+      enabled: detailGeneralCard.dataModel.name !== "" && !opTimer.running
+      && Cpp.self.avatar !== detailGeneralCard.dataModel.name
       onClicked: {
-        detailSwipeView.drawer.currentIndex = 5
+        App.setBusy(true);
+        opTimer.start();
+        ClientInstance.notifyServer(
+          "UpdateAvatar",
+          detailGeneralCard.dataModel.name
+        );
       }
     }
   }
 
-  // TODO: 下面都是小页面的Component，UI重构合并后再拆分到单独qml文件
   Component {
     id: skillTextComponent
 
     Flickable {
+      id: skillPane
       clip: true
       contentHeight: generalText.height
       TextEdit {
         id: generalText
+        color: Config.inkColor
         width: parent.width - 4
         x: 2
 
@@ -284,7 +328,7 @@ Item {
         selectByMouse: false
         wrapMode: TextEdit.WordWrap
         textFormat: TextEdit.RichText
-        font.pixelSize: 18
+        font.pixelSize: 16
         onLinkActivated: (link) => {
           if (link === "back") {
             text = savedtext.pop();
@@ -295,6 +339,10 @@ Item {
         }
       }
 
+      Connections {
+        target: Config
+        function onDarkModeChanged() { if (root.general) skillPane.update() }
+      }
       function update() {
         const general = root.general;
         const data = Ltk.getGeneralDetail(general);
@@ -313,7 +361,7 @@ Item {
         const skillnamecss = `
         <style>
         .skill-name {
-          font-size: 19px;
+          font-size: 17px;
           font-weight: bold;
         }
         </style>
@@ -321,11 +369,14 @@ Item {
 
         for (const t of data.skill) {
           if (!t.name.startsWith('#')) {
-            generalText.append((`${skillnamecss}<font ${t.is_related_skill ? 'color="purple"' : ''} class='skill-name'><b>`) + Lua.tr(t.name) +
-            "</b></font> " + `${t.is_related_skill ? '<font color="purple">' : ''}${t.description}${t.is_related_skill ? '</font>' : ''}`);
+            generalText.append((`${skillnamecss}<font ${t.is_related_skill ? 'color="' + root.relatedInk + '"' : ''} class='skill-name'><b>`) + Lua.tr(t.name) +
+            "</b></font> " + `${t.is_related_skill ? '<font color="' + root.relatedInk + '">' : ''}${t.description}${t.is_related_skill ? '</font>' : ''}`);
           }
         }
 
+        if (data.skill.some(s => s.is_related_skill && !s.name.startsWith("#"))) {
+          generalText.append('<br><font color="' + root.relatedInk + '">●  联动技能以蓝色显示</font>');
+        }
         if (data.endnote !== "") {
           generalText.append("<font color=\"lightslategrey\">" + Lua.tr(data.endnote) + "</font>");
         }
@@ -371,6 +422,7 @@ Item {
             anchors.bottomMargin: audioTextMarginV
             Text {
               id: winName
+              color: Config.inkColor
               // Layout.fillWidth: true
               text: Lua.tr("Win audio")
               font.bold: true
@@ -378,6 +430,7 @@ Item {
             }
             Text {
               id: winAudio
+              color: Config.inkColor
               // Layout.fillWidth: true
               text: {
                 const orig = "!" + root.general;
@@ -452,6 +505,7 @@ Item {
             anchors.bottomMargin: audioTextMarginV
             Text {
               id: deathName
+              color: Config.inkColor
               Layout.fillWidth: true
               text: Lua.tr("Death audio")
               font.bold: true
@@ -459,6 +513,7 @@ Item {
             }
             Text {
               id: deathAudio
+              color: Config.inkColor
               Layout.fillWidth: true
               text: {
                 const orig = "~" + root.general;
@@ -595,6 +650,7 @@ Item {
       contentHeight: otherText.height
       TextEdit {
         id: otherText
+        color: Config.inkColor
         width: parent.width - 4
         x: 2
 
@@ -606,8 +662,33 @@ Item {
         font.pixelSize: 18
       }
 
+      function trans(str) {
+        const ret = Lua.tr(str);
+        if (ret === str) {
+          return Lua.tr("Official");
+        }
+        return ret;
+      }
+      function generalCredits() {
+        const general = root.general;
+        const gdata = Ltk.getGeneralData(general);
+        let ret = [
+          Lua.tr(gdata.package),
+          Lua.tr("Title") + ": " + trans("#" + general),
+          Lua.tr("Designer") + ": " + trans("designer:" + general),
+          Lua.tr("Voice Actor") + ": " + trans("cv:" + general),
+          Lua.tr("Illustrator") + ": " + trans("illustrator:" + general),
+        ].join("<br>");
+        if (gdata.hidden) {
+          ret += "<br><font color=\"grey\">" + Lua.tr("Hidden General") + "</font>";
+        }
+        return ret;
+      }
+
+
       function update() {
         otherText.clear();
+        otherText.append(generalCredits() + "<br>");
         const descLen = Lua.fn(`function(general)
           local allDesc = table.map(Fk.generals[general]:getSkillNameList(true, true), function(s)
             return Fk:translate(s) + Fk:translate(":" .. s)
@@ -706,7 +787,7 @@ Item {
         scale: 1; transformOrigin: Item.TopLeft
 
         onClicked: {
-          drawerBar.currentIndex = 0;
+          detailSwipeView.currentIndex = 0;
           root.changeGeneralDetailInside(modelData)
         }
       }
@@ -754,6 +835,7 @@ Item {
 
         TextEdit {
           id: generalSrcArea
+          color: Config.inkColor
           font.pixelSize: 12
           Layout.fillWidth: true
           font.family: "Consolas"
@@ -918,6 +1000,7 @@ Item {
 
             TextEdit {
               id: srcArea
+              color: Config.inkColor
               font.pixelSize: 12
               Layout.fillWidth: true
               font.family: "Consolas"
@@ -982,22 +1065,22 @@ Item {
     }
   }
 
-  ColumnLayout {
-    width: parent.width - 40 - generalInfo.width
-    height: parent.height - 10
-    anchors.left: generalInfo.right
-    anchors.leftMargin: 20
-    y: 10
-
+  Rectangle {
+    id: content
+    anchors { left: tabs.right; top: parent.top; right: parent.right; bottom: parent.bottom }
+    anchors.topMargin: 14
+    anchors.rightMargin: 14
+    anchors.bottomMargin: 56
+    radius: 15
+    color: Config.selectedColor
     SwipeView {
       id: detailSwipeView
-      Layout.fillWidth: true
-      Layout.fillHeight: true
+      anchors.fill: parent
+      anchors.margins: 16
       interactive: false
-      currentIndex: drawerBar.currentIndex
+      currentIndex: 0
       clip: true
 
-      property alias drawer: drawerBar
 
       // 出于性能考虑，改为Loader延迟加载
       Loader {
@@ -1029,18 +1112,6 @@ Item {
         active: SwipeView.isCurrentItem
         sourceComponent: chechSkinsComponent
       }
-    }
-
-    W.ViewSwitcher {
-      id: drawerBar
-      Layout.alignment: Qt.AlignHCenter
-      model: [
-        Lua.tr("skill"),
-        Lua.tr("Audio Text"),
-        Lua.tr("General Statistics Overview"),
-        Lua.tr("Other Same Name Generals"),
-        Lua.tr("Skill Source Code"),
-      ]
     }
   }
 }

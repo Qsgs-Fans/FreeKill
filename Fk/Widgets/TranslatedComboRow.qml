@@ -49,7 +49,8 @@ ActionRow {
       }
 
       background: Rectangle {
-        border.color: "#21be2b"
+        color: Config.surfaceColor
+        border.color: Config.lineColor
         radius: 2
       }
     }

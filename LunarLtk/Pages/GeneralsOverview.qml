@@ -14,6 +14,8 @@ import LunarLtk.Components
 
 W.PageBase {
   id: root
+
+  Rectangle { anchors.fill: parent; z: -10; color: Config.panelColor }
   property alias generals: gridView.model
 
   property bool loaded: false
@@ -21,14 +23,14 @@ W.PageBase {
 
   Rectangle {
     id: listBg
-    width: 260; height: parent.height
-    color: "snow"
+    width: 272; height: parent.height
+    color: Config.panelColor
     radius: 6
   }
 
   ListView {
     id: modList // 大包
-    width: 130; height: parent.height
+    width: 132; height: parent.height
     anchors.top: listBg.top; anchors.left: listBg.left
     clip: true
     model: ListModel {
@@ -37,22 +39,30 @@ W.PageBase {
 
     Rectangle {
       anchors.fill: parent
-      color: "#A48959"
+      color: Config.panelColor
       z: -1
     }
 
-    highlight: Rectangle { color: "snow" }
-    highlightMoveDuration: 500
+    highlight: Rectangle { color: Config.surfaceColor }
+    highlightMoveDuration: 150
 
     delegate: Item {
       required property string name
       required property int index
       width: modList.width
-      height: 40
+      Rectangle {
+        width: 3; height: 18; x: 6; radius: 1.5
+        anchors.verticalCenter: parent.verticalCenter
+        color: Config.accentColor
+        visible: parent.ListView.isCurrentItem
+      }
+      height: 36
 
       Text {
         text: Lua.tr(parent.name)
-        color: modList.currentIndex === parent.index ? "black" : "white"
+        font.bold: parent.ListView.isCurrentItem
+        font.pixelSize: 13
+        color: modList.currentIndex === parent.index ? Config.accentColor : Config.mutedColor
         anchors.centerIn: parent
       }
 
@@ -64,16 +74,25 @@ W.PageBase {
     }
   }
 
+  Rectangle {
+    anchors.fill: pkgList
+    radius: 12
+    color: Config.surfaceColor
+    border.color: Config.lineColor
+    visible: pkgList.visible
+  }
+
   ListView {
     id: pkgList // 小包
-    width: 130; height: parent.height
+    width: 132; height: parent.height - 16
     anchors.top: listBg.top; anchors.left: modList.right
+    anchors.margins: 8
 
     clip: true
     model: JSON.parse(mods.get(modList.currentIndex)?.pkgs ?? "[]")
 
-    highlight: Rectangle { color: "#FFCC3F"; radius: 5; scale: 0.8 }
-    highlightMoveDuration: 500
+    highlight: Rectangle { color: Config.selectedColor; radius: 5; scale: 0.92 }
+    highlightMoveDuration: 150
 
     delegate: Item {
       width: pkgList.width
@@ -83,7 +102,11 @@ W.PageBase {
 
       Text {
         text: Lua.tr(parent.modelData)
-        color: !Config.curScheme.banPkg[parent.modelData] ? "black" : "grey"
+        font.pixelSize: 13
+        width: parent.width - 12
+        horizontalAlignment: Text.AlignHCenter
+        elide: Text.ElideRight
+        color: !Config.curScheme.banPkg[parent.modelData] ? Config.inkColor : Config.mutedColor
         Behavior on color { ColorAnimation { duration: 200 } }
         anchors.centerIn: parent
       }
@@ -93,7 +116,7 @@ W.PageBase {
         opacity: !Config.curScheme.banPkg[parent.modelData] ? 0 : 1
         Behavior on opacity { NumberAnimation { duration: 200 } }
         anchors.centerIn: parent
-        scale: 0.8
+        scale: 0.92
       }
 
       W.TapHandler {
@@ -121,13 +144,14 @@ W.PageBase {
 
   ToolBar {
     id: bar
+    height: 46
     width: root.width - listBg.width - 16
     anchors.left: listBg.right
     anchors.leftMargin: 8
     y: 8
 
     background: Rectangle {
-      color: root.stat === 0 ? "#5cb3cc" : "#869d9d"
+      color: Config.panelColor
       Behavior on color { ColorAnimation { duration: 200 } }
     }
 
@@ -145,13 +169,17 @@ W.PageBase {
         }
         elide: Label.ElideLeft
         verticalAlignment: Qt.AlignVCenter
-        font.pixelSize: 28
+        font.pixelSize: 20
       }
 
       Item { Layout.fillWidth: true }
 
       TextField {
         id: word
+        Layout.preferredHeight: 34
+        placeholderText: "搜索武将"
+        Layout.preferredWidth: 142
+        Layout.minimumWidth: 78
         clip: true
         leftPadding: 5
         rightPadding: 5
@@ -166,7 +194,7 @@ W.PageBase {
           text: "🔍"
           anchors.right: parent.right
           anchors.verticalCenter: parent.verticalCenter
-          font.pixelSize: 20
+          font.pixelSize: 15
           enabled: word.text !== ""
           onClicked: {
             pkgList.currentIndex = 0;
@@ -177,7 +205,7 @@ W.PageBase {
 
       ToolButton {
         text: Lua.tr("Filter")
-        font.pixelSize: 20
+        font.pixelSize: 15
         onClicked: {
           lobby_dialog.sourceComponent = Qt.createComponent("GeneralFilter.qml");
           lobby_drawer.open();
@@ -193,7 +221,7 @@ W.PageBase {
 
           contentItem: Text{
             text: Lua.tr("FilterHelp")
-            font.pixelSize: 20
+            font.pixelSize: 15
             color: "white"
           }
         }
@@ -202,7 +230,7 @@ W.PageBase {
       ToolButton {
         text: Lua.tr("Revert Selection")
         enabled: root.stat === 2
-        font.pixelSize: 20
+        font.pixelSize: 15
         onClicked: {
           generals.forEach((g) => {
             root.doBanGeneral(g);
@@ -212,7 +240,7 @@ W.PageBase {
 
       ToolButton {
         id: banButton
-        font.pixelSize: 20
+        font.pixelSize: 15
         text: {
           if (root.stat === 2) return Lua.tr("OK");
           return Lua.tr("BanGeneral");
@@ -230,7 +258,7 @@ W.PageBase {
 
       ToolButton {
         id: banPkgButton
-        font.pixelSize: 20
+        font.pixelSize: 15
         text: {
           if (root.stat === 1) return Lua.tr("OK");
           return Lua.tr("BanPackage");
@@ -248,7 +276,7 @@ W.PageBase {
 
       ToolButton {
         text: Lua.tr("Quit")
-        font.pixelSize: 20
+        font.pixelSize: 15
         visible: root.parent instanceof StackView
         onClicked: {
           App.quitPage();
@@ -344,11 +372,11 @@ W.PageBase {
       height: 40
       Label {
         text: "共" + (generals !== undefined ? generals.length : 0) + "个武将"
-        font.pixelSize: 20
+        font.pixelSize: 15
         anchors.horizontalCenter: parent.horizontalCenter
         horizontalAlignment: Text.AlignHCenter
-        font.family: Config.libianName
-        color: "lightgrey"
+        font.bold: true
+        color: Config.mutedColor
       }
     }
   }
@@ -410,16 +438,13 @@ W.PageBase {
 
   Popup {
     id: generalDetail
-    width: Config.winWidth * 0.6
-    height: Config.winHeight * 0.8
+    width: Math.min(Config.winWidth * 0.94, 810 * Config.winScale)
+    height: Math.min(Config.winHeight * 0.9, 402 * Config.winScale)
     anchors.centerIn: parent
-    background: Rectangle {
-      color: "#F2EEEEEE"
-      radius: 5
-      border.color: "#A6967A"
-      border.width: 1
-    }
-
+    modal: true
+    Overlay.modal: Rectangle { color: "#6b000000" }
+    padding: 0
+    background: Item {}
     onClosed: {
       generalDetailLoader.sourceItem.dataModel.refreshSkin()
       generalDetailLoader.sourceItem = null
@@ -451,9 +476,9 @@ W.PageBase {
     height: Config.winHeight * 0.85
     anchors.centerIn: parent
     background: Rectangle {
-      color: "#EEEEEEEE"
+      color: Config.surfaceColor
       radius: 5
-      border.color: "#A6967A"
+      border.color: Config.lineColor
       border.width: 1
     }
 

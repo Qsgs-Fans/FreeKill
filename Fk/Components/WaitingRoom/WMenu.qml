@@ -1,4 +1,5 @@
 import QtQuick
+import Fk
 import QtQuick.Controls
 
 Item {
@@ -25,8 +26,8 @@ Item {
     visible: false
     width: root.width; height: root.height
     radius: 3
-    color: "white"
-    border.color: "#acbebc"
+    color: Config.surfaceColor
+    border.color: Config.lineColor
     z: 11
 
     // 内部内容通过 content 别名传入

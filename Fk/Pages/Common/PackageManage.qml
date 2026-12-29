@@ -10,6 +10,8 @@ import Fk.Widgets as W
 W.PageBase {
   id: root
 
+  Rectangle { anchors.fill: parent; z: -10; color: Config.panelColor }
+
   property var fullPackageList: []
 
   ToolBar {
@@ -85,7 +87,7 @@ W.PageBase {
     width: parent.width
     height: parent.height - bar.height - urlInstaller.height
     anchors.top: bar.bottom
-    color: "snow"
+    color: Config.surfaceColor
     opacity: 0.75
     clip: true
 
@@ -107,11 +109,11 @@ W.PageBase {
             text: "<b>" + pkgName + "</b> (" + pkgVersion + ")"
             font.pixelSize: 18
             textFormat: Text.RichText
-            color: pkgEnabled === "1" ? "black" : "grey"
+            color: pkgEnabled === "1" ? Config.inkColor : Config.mutedColor
           }
           Text {
             text: pkgURL
-            color: pkgEnabled === "1" ? "black" : "grey"
+            color: pkgEnabled === "1" ? Config.inkColor : Config.mutedColor
           }
         }
 
@@ -164,7 +166,7 @@ W.PageBase {
     id: urlInstaller
     width: parent.width
     height: childrenRect.height
-    color: "snow"
+    color: Config.surfaceColor
     opacity: 0.75
     anchors.bottom: parent.bottom
 

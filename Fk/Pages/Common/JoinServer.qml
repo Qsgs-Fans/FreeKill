@@ -9,6 +9,8 @@ import Fk.Widgets as W
 
 Item {
   id: root
+
+  Rectangle { anchors.fill: parent; z: -10; color: Config.panelColor }
   anchors.fill: parent
   property var selectedServer: serverModel.get(serverList.currentIndex)
 
@@ -28,9 +30,13 @@ Item {
   Component {
     id: serverDelegate
 
-    Item {
-      height: 64
-      width: serverList.width / 2 - 4
+    Rectangle {
+      height: 82
+      width: serverList.width / 2 - 8
+      radius: 12
+      color: GridView.isCurrentItem ? Config.selectedColor : Config.surfaceColor
+      border.width: GridView.isCurrentItem ? 2 : 1
+      border.color: GridView.isCurrentItem ? Config.accentColor : Config.lineColor
 
       RowLayout {
         anchors.fill: parent
@@ -78,7 +84,7 @@ Item {
               return `${a}${p}`;
             }
             font.bold: true
-            color: favicon ? "black" : "gray"
+            color: favicon ? Config.inkColor : Config.mutedColor
           }
 
           Text {
@@ -103,7 +109,7 @@ Item {
         Text {
           text: online + "/<font size='1'>" + capacity + "</font>"
           font.pixelSize: 26
-          color: favicon ? "black" : "gray"
+          color: favicon ? Config.inkColor : Config.mutedColor
         }
 
         Item {}
@@ -168,6 +174,7 @@ Item {
     height: childrenRect.height
     width: serverList.width
     Text {
+      color: Config.inkColor
       text: qsTr("List of Favorites and Public Servers")
       font.pixelSize: 18
       x: 32; y: 8
@@ -203,13 +210,21 @@ Item {
     }
   }
 
+  Rectangle {
+    anchors.fill: serverPanel
+    anchors.margins: -10
+    radius: 16
+    color: Config.surfaceColor
+    border.color: Config.lineColor
+  }
+
   ColumnLayout {
     id: serverPanel
     anchors.right: parent.right
     anchors.top: parent.top
-    anchors.margins: 8
-    height: parent.height - 16
-    width: parent.width * 0.3
+    anchors.margins: 20
+    height: parent.height - 40
+    width: 364
     TextField {
       id: addressEdit
       maximumLength: 64
@@ -231,6 +246,7 @@ Item {
       clip: true
       Text {
         id: descText
+        color: Config.inkColor
         width: parent.width
         text: selectedServer?.description ?? ""
         wrapMode: Text.WrapAnywhere
@@ -295,17 +311,17 @@ Item {
   GridView {
     id: serverList
     height: parent.height - 16 - serverListBar.height
-    width: parent.width - 24 - serverPanel.width
+    width: parent.width - 48 - serverPanel.width
     anchors.top: serverListBar.bottom
     anchors.left: parent.left
     anchors.margins: 8
     model: ListModel { id: serverModel }
     delegate: serverDelegate
-    cellHeight: 64 + 8
+    cellHeight: 82 + 8
     cellWidth: serverList.width / 2
     clip: true
     highlight: Rectangle {
-      color: "#AA9ABFEF"; radius: 5
+      color: Config.selectedColor; radius: 5
       // border.color: "black"; border.width: 2
     }
     currentIndex: -1

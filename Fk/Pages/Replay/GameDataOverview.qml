@@ -9,12 +9,14 @@ import Fk.Widgets as W
 Item {
   id: root
 
+  Rectangle { anchors.fill: parent; z: -10; color: Config.panelColor }
+
   Rectangle {
     id: replayList
     width: parent.width - 120 //- replayDetail.width - 20
     height: parent.height - 20
     y: 10
-    color: "#A0EFEFEF"
+    color: Config.surfaceColor
     radius: 8
     clip: true
 
@@ -22,7 +24,7 @@ Item {
       id: list
       clip: true
       anchors.fill: parent
-      highlight: Rectangle { color: "lightsteelblue"; radius: 5 }
+      highlight: Rectangle { color: Config.selectedColor; radius: 5 }
       highlightMoveDuration: 300
       model: ListModel {
         id: model
@@ -61,6 +63,7 @@ Item {
             }
 
             Text {
+              color: Config.inkColor
               anchors.top: avatar.bottom
               anchors.topMargin: 2
               anchors.horizontalCenter: parent.horizontalCenter
@@ -75,6 +78,7 @@ Item {
           }
 
           Text {
+            color: Config.inkColor
             Layout.preferredWidth: 60
             font.pixelSize: 20
             horizontalAlignment: Text.AlignHCenter
@@ -85,6 +89,7 @@ Item {
           }
 
           Text {
+            color: Config.inkColor
             font.pixelSize: 20
             Layout.preferredWidth: 100
             horizontalAlignment: Text.AlignHCenter
@@ -92,6 +97,7 @@ Item {
           }
 
           Text {
+            color: Config.inkColor
             font.pixelSize: 20
             Layout.preferredWidth: 60
             horizontalAlignment: Text.AlignHCenter
@@ -99,6 +105,7 @@ Item {
           }
 
           Text {
+            color: Config.inkColor
             font.pixelSize: 20
             horizontalAlignment: Text.AlignHCenter
             Layout.fillWidth: true

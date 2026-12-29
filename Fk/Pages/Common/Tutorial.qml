@@ -7,6 +7,8 @@ import Fk
 
 Rectangle {
   id: root
+
+  Rectangle { anchors.fill: parent; z: -10; color: Config.panelColor }
   color: "#CCEEEEEE"
   property int total: 7
 
@@ -18,6 +20,7 @@ Rectangle {
       model: total
       Item {
         Text {
+          color: Config.inkColor
           text: qsTr("tutor_msg_" + (modelData + 1))
           font.pixelSize: 32
           wrapMode: Text.WordWrap
@@ -49,6 +52,7 @@ Rectangle {
     anchors.bottomMargin: 20
     spacing: 8
     Text {
+      color: Config.inkColor
       text: (view.currentIndex + 1) + "/" + total
       font.pixelSize: 36
     }

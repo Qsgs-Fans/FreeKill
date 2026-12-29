@@ -1,6 +1,6 @@
 import QtQuick
+import QtQuick.Layouts
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Window
 
 import Fk
@@ -11,11 +11,6 @@ import "Logic.js" as Logic
 
 W.PageBase {
   id: root
-  Material.theme: Config.darkMode ? Material.Dark : Material.Light
-  Material.accent: Config.accentColor
-  Material.primary: Config.accentColor
-  Material.background: Config.panelColor
-  Material.foreground: Config.inkColor
 
   property list<string> tipList: []
 
@@ -72,59 +67,96 @@ W.PageBase {
     anchors.fill: parent
   }
 
-  BusyIndicator {
-    id: busyIndicator
-    running: visible
+  Rectangle {
+    id: busyCard
+    visible: root.busy === true
     anchors.centerIn: parent
-    visible: root.busy === true
-  }
+    width: Math.min(540, parent.width * 0.78)
+    height: busyCol.implicitHeight + 44
+    radius: 16
+    color: Config.surfaceColor
+    border.width: 1
+    border.color: Config.lineColor
 
-  Text {
-    anchors.top: busyIndicator.bottom
-    anchors.horizontalCenter: parent.horizontalCenter
-    anchors.topMargin: 8
-    visible: root.busy === true
+    ColumnLayout {
+      id: busyCol
+      anchors.centerIn: parent
+      width: parent.width - 48
+      spacing: 12
 
-    property int idx: 1
-    text: root.tipList[idx - 1] ?? ""
-    color: "#F0E5DA"
-    font.pixelSize: 20
-    font.family: Config.libianName
-    style: Text.Outline
-    styleColor: "#3D2D1C"
-    textFormat: Text.RichText
-    width: parent.width * 0.7
-    horizontalAlignment: Text.AlignHCenter
-    wrapMode: Text.WrapAnywhere
+      RowLayout {
+        Layout.fillWidth: true
+        spacing: 10
 
-    onVisibleChanged: idx = 0;
+        Item { Layout.fillWidth: true }
 
-    Timer {
-      running: parent.visible
-      interval: 3600
-      repeat: true
-      onTriggered: {
-        const oldIdx = parent.idx;
-        while (parent.idx === oldIdx) {
-          parent.idx = Math.floor(Math.random() * root.tipList.length) + 1;
+        Text {
+          Layout.maximumWidth: busyCol.width - 52
+          horizontalAlignment: Text.AlignHCenter
+          wrapMode: Text.Wrap
+          text: root.busyText !== "" ? root.busyText : "正在加载…"
+          color: Config.inkColor
+          font.family: "Microsoft YaHei UI"
+          font.pixelSize: 15
+          font.weight: Font.DemiBold
+        }
+        Item { Layout.fillWidth: true }
+      }
+
+      Text {
+        id: tipText
+        property int idx: 0
+        visible: root.tipList.length > 0
+        text: root.tipList[idx] ?? ""
+        color: Config.mutedColor
+        font.family: "Microsoft YaHei UI"
+        font.pixelSize: 13
+        textFormat: Text.RichText
+        Layout.fillWidth: true
+        horizontalAlignment: Text.AlignHCenter
+        wrapMode: Text.WordWrap
+        lineHeight: 1.4
+
+        onVisibleChanged: {
+          if (visible && root.tipList.length > 0) {
+            idx = Math.floor(Math.random() * root.tipList.length);
+          }
+        }
+
+        Timer {
+          running: tipText.visible && root.tipList.length > 1
+          interval: 3600
+          repeat: true
+          onTriggered: {
+            const count = root.tipList.length;
+            tipText.idx = (tipText.idx + 1 + Math.floor(Math.random() * (count - 1))) % count;
+          }
         }
       }
-    }
-  }
 
-  Item {
-    visible: root.busy === true && root.busyText !== ""
-    anchors.bottom: parent.bottom
-    height: 32
-    width: parent.width
-    Rectangle {
-      anchors.fill: parent
-      color: Config.glassColor
-    }
-    Text {
-      anchors.centerIn: parent
-      text: root.busyText
-      font.pixelSize: 24
+      Rectangle {
+        id: track
+        Layout.fillWidth: true
+        implicitHeight: 6
+        radius: height / 2
+        color: Config.selectedColor
+        clip: true
+
+        Rectangle {
+          width: track.width * 0.32
+          height: track.height
+          radius: track.radius
+          color: Config.accentColor
+          NumberAnimation on x {
+            running: root.busy
+            loops: Animation.Infinite
+            from: -track.width * 0.32
+            to: track.width
+            duration: 1350
+            easing.type: Easing.InOutSine
+          }
+        }
+      }
     }
   }
 
@@ -138,6 +170,7 @@ W.PageBase {
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     padding: 12
     contentItem: Text {
+      color: Config.inkColor
       text: errDialog.txt
       wrapMode: Text.WordWrap
 
@@ -149,8 +182,9 @@ W.PageBase {
 
   ToastManager {
     id: toast
+    parent: Overlay.overlay ?? root
     anchors.fill: parent
-    anchors.bottomMargin: 10
+    anchors.bottomMargin: Math.round(14 * toastScale)
   }
 
   Loader {

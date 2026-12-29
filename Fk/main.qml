@@ -1,10 +1,16 @@
 import QtQuick
 import QtQuick.Dialogs
 import QtQuick.Window
+import QtQuick.Controls.Material
 import Fk
 
 Window {
   id: root
+  Material.theme: Config.darkMode ? Material.Dark : Material.Light
+  Material.accent: Config.accentColor
+  Material.primary: Config.accentColor
+  Material.background: Config.panelColor
+  Material.foreground: Config.inkColor
   width: 1200
   height: 540
   minimumWidth: 200

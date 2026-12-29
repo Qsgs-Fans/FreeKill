@@ -16,10 +16,12 @@ ListView {
   }
 
   id: root
+  readonly property real toastScale: Math.max(0.8, Math.min(2.4,
+      width / 1200, (parent ? parent.height : height) / 540))
   clip: true
 
   z: Infinity
-  spacing: 5
+  spacing: Math.round(5 * toastScale)
   verticalLayoutDirection: ListView.BottomToTop
 
   interactive: false
@@ -32,13 +34,15 @@ ListView {
   }
 
   delegate: Toast {
+    unit: root.toastScale
+    availableWidth: root.width
     required property string text
     required property real duration
     required property int index
     required property var listmodel
 
     onFinished: {
-      listmodel.remove(index);
+      if (index >= 0 && index < listmodel.count) listmodel.remove(index);
     }
 
     Component.onCompleted: {

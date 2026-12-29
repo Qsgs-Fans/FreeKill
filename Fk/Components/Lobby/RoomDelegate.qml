@@ -6,9 +6,8 @@ import Fk
 Item {
   id: root
 
-  // radius: 8
-  height: 84 - 8
-  width: 280 - 4 - 8
+  width: GridView.view.cellWidth - 8
+  height: 60
 
   required property int roomId
   required property string roomName
@@ -21,90 +20,70 @@ Item {
   required property var timer
 
   Rectangle {
-    id: roomInfoRect
-    width: childrenRect.width + 8
-    height: childrenRect.height - 2 + 16
-    radius: 6
-    color: outdated ? Config.panelColor : Config.selectedColor
+    anchors.fill: parent
+    radius: 10
+    color: root.outdated ? Config.panelColor : Config.surfaceColor
+    border.color: Config.lineColor
     Text {
-      color: Config.accentColor
-      x: 4; y: -1
-      text: Lua.tr(gameMode) + ' #' + roomId
-      font.strikeout: outdated
+      x: 10; y: 7
+      width: capacityText.x - 16
+      elide: Text.ElideRight
+      text: Lua.tr(root.gameMode) + "  #" + root.roomId
+      font.pixelSize: 13
+      font.bold: true
+      font.strikeout: root.outdated
+      color: Config.inkColor
     }
-  }
-
-  Rectangle {
-    id: roomMainRect
-    anchors.top: roomInfoRect.bottom
-    anchors.topMargin: -16
-    radius: 6
-    width: parent.width
-    height: parent.height - roomInfoRect.height - anchors.topMargin
-    color: outdated ? Config.panelColor : Config.selectedColor
-
-    Text {
-      id: roomNameText
-      horizontalAlignment: Text.AlignLeft
-      width: parent.width - 16
-      height: contentHeight
-      maximumLineCount: 1
-      wrapMode: Text.WrapAnywhere
-      textFormat: Text.PlainText
-      text: roomName
-      color: outdated ? Config.mutedColor : Config.inkColor
-      font.pixelSize: 16
-      font.strikeout: outdated
-      // elide: Label.ElideRight
-      anchors.top: parent.top
-      anchors.left: parent.left
-      anchors.leftMargin: 8
-      anchors.topMargin: 4
-    }
-
-    Image {
-      source: Cpp.path + "/image/button/skill/locked.png"
-      visible: hasPassword
-      scale: 0.8
-      anchors.top: parent.top
-      anchors.topMargin: -28
-      anchors.right: parent.right
-      anchors.rightMargin: -14
-    }
-
     Text {
       id: capacityText
-      color: (playerNum >= capacity) ? (Config.darkMode ? "#ff9292" : "#b3261e") : Config.inkColor
-      text: playerNum + "/" + capacity
-      font.pixelSize: 18
+      y: 7
+      anchors.right: parent.right
+      anchors.rightMargin: 10
+      text: root.playerNum + "/" + root.capacity
+      font.pixelSize: 13
       font.bold: true
-      anchors.bottom: parent.bottom
-      anchors.bottomMargin: 4
-      anchors.left: parent.left
-      anchors.leftMargin: 8
+      color: root.playerNum >= root.capacity ? Config.mutedColor : Config.accentColor
+    }
+    Text {
+      x: 10; y: 34
+      width: enterButton.x - 16
+      text: root.roomName
+      textFormat: Text.PlainText
+      elide: Text.ElideRight
+      visible: !passwordEdit.visible
+      color: Config.mutedColor
+      font.pixelSize: 12
+    }
+    Rectangle {
+      x: 9; y: parent.height - 3; height: 2
+      width: (parent.width - 18) * Math.min(1, root.playerNum / Math.max(1,root.capacity))
+      color: Config.accentColor
     }
 
     TextField {
       id: passwordEdit
       visible: hasPassword && !outdated
-      width: parent.width - capacityText.width - enterButton.width - observeButton.width - 8
-      height: capacityText.height + 8
-      anchors.left: capacityText.right
-      anchors.leftMargin: 2
-      anchors.bottom: parent.bottom
-      anchors.bottomMargin: 0
-      onTextChanged: root.password = text;
+      x: 6; y: 26
+      width: enterButton.x - 10
+      height: 30
+      padding: 4
+      font.pixelSize: 12
+      echoMode: TextInput.Password
+      placeholderText: root.roomName
+      ToolTip.visible: hovered
+      ToolTip.text: root.roomName
     }
 
     ToolButton {
       id: enterButton
       text: Lua.tr("Enter")
       enabled: !outdated && !timer.running && playerNum < capacity
-      font.pixelSize: 16
+      font.pixelSize: 13
+      width: 42; height: 32; padding: 0
       font.bold: true
       anchors.bottom: parent.bottom
       anchors.right: observeButton.left
-      anchors.bottomMargin: -4
+      anchors.bottomMargin: 2
       onClicked: {
         timer.start();
         enterRoom(roomId, playerNum, capacity,
@@ -116,11 +95,12 @@ Item {
       id: observeButton
       text: Lua.tr("Observe")
       enabled: !outdated && !timer.running
-      font.pixelSize: 16
+      font.pixelSize: 13
+      width: 42; height: 32; padding: 0
       font.bold: true
       anchors.bottom: parent.bottom
       anchors.right: parent.right
-      anchors.bottomMargin: -4
+      anchors.bottomMargin: 2
       onClicked: {
         timer.start();
         observeRoomOnly(roomId, hasPassword ? passwordEdit.text : "");

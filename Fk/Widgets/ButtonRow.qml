@@ -1,4 +1,5 @@
 import QtQuick
+import Fk
 import QtQuick.Layouts
 
 ActionRow {
@@ -11,6 +12,7 @@ ActionRow {
 
       // TODO 左边的按钮icon
       Text {
+        color: Config.inkColor
         text: root.title
         font {
           family: root.font.family

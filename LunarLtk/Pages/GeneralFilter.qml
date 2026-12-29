@@ -44,6 +44,7 @@ Flickable {
         anchors.rightMargin: 8
         spacing: 8
         Text {
+          color: Config.inkColor
           text: Lua.tr("Name")
           font.bold: true
           font.pixelSize: 14
@@ -63,6 +64,7 @@ Flickable {
         anchors.rightMargin: 8
         spacing: 8
         Text {
+          color: Config.inkColor
           text: Lua.tr("Title")
           font.bold: true
           font.pixelSize: 14
@@ -82,6 +84,7 @@ Flickable {
         anchors.rightMargin: 8
         spacing: 8
         Text {
+          color: Config.inkColor
           text: Lua.tr("Headnote")
           font.bold: true
           font.pixelSize: 14
@@ -101,6 +104,7 @@ Flickable {
         anchors.rightMargin: 8
         spacing: 8
         Text {
+          color: Config.inkColor
           text: Lua.tr("Endnote")
           font.bold: true
           font.pixelSize: 14
@@ -142,6 +146,7 @@ Flickable {
             kingdomColumn.kingdomShown = !kingdomColumn.kingdomShown
           }
           background: Rectangle {
+            color: Config.selectedColor
             implicitWidth: 20
             implicitHeight: 20
 
@@ -194,6 +199,7 @@ Flickable {
             maxHpColumn.maxHpShown = !maxHpColumn.maxHpShown
           }
           background: Rectangle {
+            color: Config.selectedColor
             implicitWidth: 20
             implicitHeight: 20
 
@@ -246,6 +252,7 @@ Flickable {
             hpColumn.hpShown = !hpColumn.hpShown
           }
           background: Rectangle {
+            color: Config.selectedColor
             implicitWidth: 20
             implicitHeight: 20
 
@@ -298,6 +305,7 @@ Flickable {
             genderColumn.genderShown = !genderColumn.genderShown
           }
           background: Rectangle {
+            color: Config.selectedColor
             implicitWidth: 20
             implicitHeight: 20
 
@@ -351,6 +359,7 @@ Flickable {
             enabledColumn.enabledShown = !enabledColumn.enabledShown
           }
           background: Rectangle {
+            color: Config.selectedColor
             implicitWidth: 20
             implicitHeight: 20
 
@@ -403,6 +412,7 @@ Flickable {
             skinColumn.skinShown = !skinColumn.skinShown
           }
           background: Rectangle {
+            color: Config.selectedColor
             implicitWidth: 20
             implicitHeight: 20
 
@@ -438,6 +448,7 @@ Flickable {
         anchors.rightMargin: 8
         spacing: 16
         Text {
+          color: Config.inkColor
           text: Lua.tr("Skill Name")
           font.bold: true
           font.pixelSize: 14
@@ -457,6 +468,7 @@ Flickable {
         anchors.rightMargin: 8
         spacing: 16
         Text {
+          color: Config.inkColor
           text: Lua.tr("Skill Description")
           font.bold: true
           font.pixelSize: 14
@@ -480,6 +492,7 @@ Flickable {
         anchors.rightMargin: 8
         spacing: 8
         Text {
+          color: Config.inkColor
           text: Lua.tr("Designer")
           font.bold: true
           font.pixelSize: 14
@@ -499,6 +512,7 @@ Flickable {
         anchors.rightMargin: 8
         spacing: 8
         Text {
+          color: Config.inkColor
           text: Lua.tr("Voice Actor")
           font.bold: true
           font.pixelSize: 14
@@ -518,6 +532,7 @@ Flickable {
         anchors.rightMargin: 8
         spacing: 8
         Text {
+          color: Config.inkColor
           text: Lua.tr("Illustrator")
           font.bold: true
           font.pixelSize: 14
@@ -537,6 +552,7 @@ Flickable {
         anchors.rightMargin: 8
         spacing: 8
         Text {
+          color: Config.inkColor
           text: Lua.tr("Audio Text")
           font.bold: true
           font.pixelSize: 14

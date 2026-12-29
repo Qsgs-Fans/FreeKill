@@ -10,6 +10,8 @@ import Fk.Widgets as W
 W.PageBase {
   id: root
 
+  Rectangle { anchors.fill: parent; z: -10; color: Config.panelColor }
+
   ListModel {
     id: aboutModel
     ListElement { dest: "freekill" }
@@ -34,7 +36,7 @@ W.PageBase {
         Item {
           Rectangle {
             anchors.centerIn: parent
-            color: "#88EEEEEE"
+            color: Config.surfaceColor
             radius: 2
             width: root.width * 0.8
             height: root.height * 0.8
@@ -50,6 +52,7 @@ W.PageBase {
             }
 
             Text {
+              color: Config.inkColor
               anchors.left: logo.right
               anchors.leftMargin: 16
               width: parent.width * 0.65

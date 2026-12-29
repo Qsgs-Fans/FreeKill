@@ -22,60 +22,38 @@ Item {
   property int replayerElapsed
   property int replayerDuration
 
-  BackgroundMedia {
-    id: bg
-    source: Config.lobbyBg
-    fallbackSource: Cpp.path + "/image/background"
-    anchors.fill: parent
-    visible: gameLoader.scale < 1
-
-    layer.enabled: true
-    layer.effect: FastBlur {
-      radius: 72
-    }
-  }
-
   Rectangle {
-    id: bgRect
     anchors.fill: parent
-    color: Config.glassColor
-  }
-
-  Rectangle {
-    id: shadowRect
-    color: "black"
-    width: gameLoader.width
-    height: gameLoader.height
-    x: gameLoader.x
-    y: gameLoader.y
-    scale: gameLoader.scale
-
-    layer.enabled: true
-    layer.effect: DropShadow {
-      transparentBorder: true
-      radius: 12
-      samples: 16
-      color: "#000000"
-    }
+    color: Config.panelColor
   }
 
   Item {
     id: topPanel
-    height: parent.height * (0.5 - shadowRect.scale / 2)
-    width: parent.width
+    visible: overlay.overlayOpened
+    x: overlay.sceneLeft
+    height: overlay.sceneTop
+    width: overlay.sceneWidth
 
     Text {
-      anchors.centerIn: parent
+      anchors.verticalCenter: parent.verticalCenter
+      width: parent.width
+      elide: Text.ElideRight
+      textFormat: Text.PlainText
       color: Config.inkColor
-      text: Config.headerName !== "" ? Config.headerName : Lua.tr("Click The Game Scene to back")
+      readonly property string roomNumber: ("serverRoomId" in (root.gameContent ?? {})) && root.gameContent.isOwner
+                                           ? root.gameContent.serverRoomId : ""
+      text: roomNumber ? Config.headerName.replace(/\[\d+\]$/, "") + "  #" + roomNumber
+                       : (Config.headerName || Lua.tr("Click The Game Scene to back"))
       font.pixelSize: 16
     }
   }
 
   Item {
     id: bottomPanel
-    height: parent.height * (0.5 - shadowRect.scale / 2)
-    width: parent.width
+    visible: overlay.overlayOpened
+    x: overlay.sceneLeft
+    height: overlay.sceneTop
+    width: overlay.sceneWidth
     anchors.bottom: parent.bottom
 
     Rectangle {
@@ -85,13 +63,14 @@ Item {
       width: childrenRect.width + 8
       height: childrenRect.height + 8
 
-      // color: "#88EEEEEE"
+      // color: Config.glassColor
       // radius: 4
       color: 'transparent'
 
       RowLayout {
         x: 4; y: 4
         Text {
+          color: Config.inkColor
           font.pixelSize: 20
           font.bold: true
           text: {
@@ -130,6 +109,7 @@ Item {
         }
 
         Text {
+          color: Config.inkColor
           font.pixelSize: 20
           font.bold: true
           text: "x" + replayerSpeed;
@@ -160,138 +140,154 @@ Item {
     }
   }
 
-  ColumnLayout {
+  Rectangle {
+    visible: overlay.overlayOpened
     anchors.right: parent.right
-    anchors.rightMargin: 20
+    anchors.rightMargin: 16
     anchors.top: parent.top
-    anchors.topMargin: parent.height * 0.1
-    spacing: 8
-    width: parent.width - shadowRect.width * shadowRect.scale - 40 - 40
-    height: shadowRect.height * shadowRect.scale
+    anchors.bottom: parent.bottom
+    anchors.topMargin: 10
+    anchors.bottomMargin: 10
+    width: overlay.railWidth
+    radius: 14
+    color: Config.surfaceColor
+    border.color: Config.lineColor
+    z: 3
 
-    W.ButtonContent {
-      id: quitButton
-      plainButton: false
-      text: Lua.tr("Quit")
-      icon.source: Cpp.path + "/image/symbolic/actions/application-exit-rtl-symbolic.svg"
-      font.bold: true
-      Layout.fillWidth: true
-      onClicked: {
-        root.tryQuitRoom();
+    ColumnLayout {
+      anchors.fill: parent
+      anchors.margins: 12
+      spacing: 4
+
+      W.ButtonContent {
+        plainButton: false
+        text: Config.replaying ? Lua.tr("Back") : Lua.tr("Back To Room")
+        backgroundColor: Config.selectedColor
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        onClicked: overlay.closeOverlay()
       }
-    }
 
-    W.ButtonContent {
-      id: volumeButton
-      plainButton: false
-      text: Lua.tr("Settings")
-      icon.source: Cpp.path + "/image/symbolic/categories/applications-system-symbolic.svg"
-      font.bold: true
-      Layout.fillWidth: true
-      onClicked: {
-        settingsDialog.open();
-      }
-    }
-
-    W.ButtonContent {
-      id: infoButton
-      plainButton: false
-      text: Lua.tr("Info")
-      icon.source: Cpp.path + "/image/symbolic/mimetypes/x-office-document-symbolic.svg"
-      font.bold: true
-      Layout.fillWidth: true
-      onClicked: {
-        roomInfoDialog.open();
-      }
-    }
-
-    W.ButtonContent {
-      id: surrenderButton
-      plainButton: false
-      enabled: !Config.observing && !Config.replaying
-      text: Lua.tr("Surrender")
-      icon.source: Cpp.path + "/image/misc/surrender"
-      font.bold: true
-      Layout.fillWidth: true
-      onClicked: {
-        if (!Lua.client.gameStarted) {
-          return;
+      W.ButtonContent {
+        id: infoButton
+        plainButton: false
+        text: Lua.tr("Room Info")
+        icon.source: Cpp.path + "/image/symbolic/mimetypes/x-office-document-symbolic.svg"
+        font.bold: true
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        onClicked: {
+          roomInfoDialog.open();
         }
-        const self = Lua.selfPlayer;
-        if (self.dead && self.rest <= 0) {
-          return;
+      }
+
+      W.ButtonContent {
+        id: volumeButton
+        plainButton: false
+        text: Lua.tr("Settings")
+        icon.source: Cpp.path + "/image/symbolic/categories/applications-system-symbolic.svg"
+        font.bold: true
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        onClicked: {
+          settingsDialog.open();
         }
-        const surrenderCheck = Lua.checkSurrenderAvailable();
-        if (!surrenderCheck.length) {
-          surrenderDialog.informativeText =
-          Lua.tr('Surrender is disabled in this mode');
-        } else {
-          surrenderDialog.informativeText = surrenderCheck
-          .map(str => `${Lua.tr(str.text)}（${str.passed ? '✓' : '✗'}）`)
-          .join('<br>');
+      }
+
+      W.ButtonContent {
+        id: surrenderButton
+        plainButton: false
+        enabled: overlay.overlayOpened && !Config.observing && !Config.replaying && Lua.client.gameStarted
+        text: Lua.tr("Surrender")
+        icon.source: Cpp.path + "/image/misc/surrender"
+        font.bold: true
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        onClicked: {
+          if (!Lua.client.gameStarted) {
+            return;
+          }
+          const self = Lua.selfPlayer;
+          if (self.dead && self.rest <= 0) {
+            return;
+          }
+          const surrenderCheck = Lua.checkSurrenderAvailable();
+          if (!surrenderCheck.length) {
+            surrenderDialog.informativeText =
+            Lua.tr('Surrender is disabled in this mode');
+          } else {
+            surrenderDialog.informativeText = surrenderCheck
+            .map(str => `${Lua.tr(str.text)}（${str.passed ? '✓' : '✗'}）`)
+            .join('<br>');
+          }
+          surrenderDialog.open();
         }
-        surrenderDialog.open();
       }
-    }
 
+      Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Config.lineColor }
 
-    W.ButtonContent {
-      id: generalButton
-      plainButton: false
-      text: Lua.tr("Generals Overview")
-      icon.source: "http://175.178.66.93/symbolic/lunarltk/jiang.png"
-      font.bold: true
-      Layout.fillWidth: true
-      onClicked: {
-        overviewLoader.overviewSource = "LunarLtk.Pages";
-        overviewLoader.overviewType = "Generals";
-        overviewDialog.open();
-        overviewLoader.item.loadPackages();
+      W.ButtonContent {
+        id: generalButton
+        plainButton: false
+        text: Lua.tr("Generals Overview")
+        icon.source: "http://175.178.66.93/symbolic/lunarltk/jiang.png"
+        font.bold: true
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        onClicked: {
+          overviewLoader.overviewSource = "LunarLtk.Pages";
+          overviewLoader.overviewType = "Generals";
+          overviewDialog.open();
+          overviewLoader.item.loadPackages();
+        }
       }
-    }
 
-    W.ButtonContent {
-      id: cardslButton
-      plainButton: false
-      text: Lua.tr("Cards Overview")
-      icon.source: "http://175.178.66.93/symbolic/lunarltk/cards.svg"
-      font.bold: true
-      Layout.fillWidth: true
-      onClicked: {
-        overviewLoader.overviewSource = "LunarLtk.Pages";
-        overviewLoader.overviewType = "Cards";
-        overviewDialog.open();
-        overviewLoader.item.loadPackages();
+      W.ButtonContent {
+        id: cardslButton
+        plainButton: false
+        text: Lua.tr("Cards Overview")
+        icon.source: "http://175.178.66.93/symbolic/lunarltk/cards.svg"
+        font.bold: true
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        onClicked: {
+          overviewLoader.overviewSource = "LunarLtk.Pages";
+          overviewLoader.overviewType = "Cards";
+          overviewDialog.open();
+          overviewLoader.item.loadPackages();
+        }
       }
-    }
 
-    W.ButtonContent {
-      id: modesButton
-      plainButton: false
-      text: Lua.tr("Modes Overview")
-      icon.source: Cpp.path + "/image/symbolic/categories/applications-games-symbolic.svg"
-      font.bold: true
-      Layout.fillWidth: true
-      onClicked: {
-        overviewLoader.overviewSource = "Fk.Pages.Common";
-        overviewLoader.overviewType = "Modes";
-        overviewDialog.open();
+      W.ButtonContent {
+        id: modesButton
+        plainButton: false
+        text: Lua.tr("Modes Overview")
+        icon.source: Cpp.path + "/image/symbolic/categories/applications-games-symbolic.svg"
+        font.bold: true
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        onClicked: {
+          overviewLoader.overviewSource = "Fk.Pages.Common";
+          overviewLoader.overviewType = "Modes";
+          overviewDialog.open();
+        }
       }
-    }
 
-    Item {
-      Layout.fillHeight: true
-    }
+      Item { Layout.fillHeight: true }
 
-    W.ButtonContent {
-      id: chatButton
-      plainButton: false
-      text: Lua.tr("Chat")
-      icon.source: Cpp.path + "/image/symbolic/actions/chat-message-new-symbolic.svg"
-      font.bold: true
-      Layout.fillWidth: true
-      onClicked: {
-        roomDrawer.open();
+      Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Config.lineColor }
+
+      W.ButtonContent {
+        id: quitButton
+        plainButton: false
+        text: Lua.tr("Quit")
+        icon.source: Cpp.path + "/image/symbolic/actions/application-exit-rtl-symbolic.svg"
+        font.bold: true
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        onClicked: {
+          root.tryQuitRoom();
+        }
       }
     }
   }
@@ -346,9 +342,9 @@ Item {
     height: Math.min(Config.winHeight * 0.72, 720 * Config.winScale)
     anchors.centerIn: parent
     background: Rectangle {
-      color: "#EEEEEEEE"
+      color: Config.glassColor
       radius: 5
-      border.color: "#A6967A"
+      border.color: Config.lineColor
       border.width: 1
     }
 
@@ -357,6 +353,7 @@ Item {
 
       Text {
         id: roomInfoTitle
+        color: Config.inkColor
         width: parent.width
         height: 30
         y: 10
@@ -368,7 +365,7 @@ Item {
 
       Rectangle {
         height: 2
-        color: "#A6967A"
+        color: Config.lineColor
         width: parent.width - 4
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: roomInfoTitle.bottom
@@ -382,8 +379,8 @@ Item {
         anchors.bottom: parent.bottom
         width: parent.width - 30
         scrollBarParent: roomInfoPage
-        switchBackgroundColor: "#EEEEEEEE"
-        // switchBorderColor: "#A6967A"
+        switchBackgroundColor: Config.glassColor
+        // switchBorderColor: Config.lineColor
 
         onGeneralPoolRequested: {
           overviewLoader.overviewSource = "LunarLtk.Pages";
@@ -400,9 +397,9 @@ Item {
     height: Config.winHeight * 0.9
     anchors.centerIn: parent
     background: Rectangle {
-      color: "#EEEEEEEE"
+      color: Config.glassColor
       radius: 5
-      border.color: "#A6967A"
+      border.color: Config.lineColor
       border.width: 1
     }
     Loader {
@@ -424,9 +421,9 @@ Item {
     height: Config.winHeight * 0.9
     anchors.centerIn: parent
     background: Rectangle {
-      color: "#EEEEEEEE"
+      color: Config.glassColor
       radius: 5
-      border.color: "#A6967A"
+      border.color: Config.lineColor
       border.width: 1
     }
 
@@ -460,9 +457,8 @@ Item {
     height: parent.height
     clip: true
 
-    Behavior on x { NumberAnimation { duration: 150 } }
-    Behavior on y { NumberAnimation { duration: 150 } }
-    Behavior on scale { NumberAnimation { duration: 150 } }
+    scale: 1 - (1 - overlay.gameScale) * overlay.menuProgress
+    x: (overlay.sceneLeft - (width - overlay.sceneWidth) / 2) * overlay.menuProgress
 
     BackgroundMedia {
       source: Config.roomBg

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import QtQuick
+import Fk
 import QtQuick.Controls
 
 import Fk.Widgets as W
@@ -13,7 +14,7 @@ Item {
 
   W.SideBarSwitcher {
     id: bar
-    width: 200
+    width: 172
     height: parent.height
     model: ListModel {
       ListElement { name: "Userinfo Settings" }

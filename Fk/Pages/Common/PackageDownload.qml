@@ -6,6 +6,8 @@ import Fk.Widgets as W
 W.PageBase {
   id: root
 
+  Rectangle { anchors.fill: parent; z: -10; color: Config.panelColor }
+
 
   property bool needRestart: false
   property var hasHandlerModel: []
@@ -137,7 +139,7 @@ W.PageBase {
           Rectangle {
             anchors.fill: parent
             color: "transparent"
-            border.color: "#E91E63"
+            border.color: Config.selectedColor
             border.width: 4
             visible: root.currentPackageIndex === index
           }
@@ -164,10 +166,11 @@ W.PageBase {
     height: parent.height * 0.9
     y: parent.height * 0.05
     radius: 16
-    color: "#80FFFFFF"
-    border.color: "#eeeeee"
+    color: Config.surfaceColor
+    border.color: Config.lineColor
 
     Text {
+      color: Config.inkColor
       anchors.top: parent.top
       anchors.topMargin: 8
       width: parent.width - 16

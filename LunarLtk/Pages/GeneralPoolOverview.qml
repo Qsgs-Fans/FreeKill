@@ -13,6 +13,8 @@ pragma ComponentBehavior: Bound
 
 W.PageBase {
   id: root
+
+  Rectangle { anchors.fill: parent; z: -10; color: Config.panelColor }
   objectName: "GeneralPoolOverview"
   property int generalCount: 0
   property var allGenerals: []
@@ -35,12 +37,14 @@ W.PageBase {
 
   Rectangle {
     id: favorite
+    color: Config.surfaceColor
     width: 140
     height: parent.height
     radius: 2
 
     Text {
       id: favorBar
+      color: Config.inkColor
       text: Lua.tr("Favorite Generals")
       font.pixelSize: 18
       anchors.horizontalCenter: parent.horizontalCenter
@@ -71,6 +75,7 @@ W.PageBase {
     width: parent.width - favorite.width
 
     Text {
+      color: Config.inkColor
       Layout.fillWidth: true
       Layout.alignment: Qt.AlignHCenter
       font.pixelSize: 18
@@ -150,10 +155,11 @@ W.PageBase {
 
         Rectangle {
           anchors.fill: pkgNameText
-          color: '#afffffff'
+          color: Config.surfaceColor
         }
         Text {
           id: pkgNameText
+          color: Config.inkColor
           text: Lua.tr(model.pkname)
           font.pixelSize: 16
           textFormat: Text.RichText
@@ -191,15 +197,13 @@ W.PageBase {
 
   Popup {
     id: pop
-    width: Config.winWidth * 0.6
-    height: Config.winHeight * 0.8
+    width: Math.min(Config.winWidth * 0.94, 810 * Config.winScale)
+    height: Math.min(Config.winHeight * 0.9, 402 * Config.winScale)
     anchors.centerIn: parent
-    background: Rectangle {
-      color: "#EEEEEEEE"
-      radius: 5
-      border.color: "#A6967A"
-      border.width: 1
-    }
+    modal: true
+    Overlay.modal: Rectangle { color: "#6b000000" }
+    padding: 0
+    background: Item {}
 
     Loader {
       id: popLoader

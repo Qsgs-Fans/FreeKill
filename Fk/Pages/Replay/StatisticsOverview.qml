@@ -8,6 +8,8 @@ import Fk.Components.Common
 Item {
   id: root
 
+  Rectangle { anchors.fill: parent; z: -10; color: Config.panelColor }
+
   ListModel { id: generals }
   property int pastNDays: -1
   property list<string> generalFilter: []
@@ -66,11 +68,12 @@ Item {
     width: parent.width - operatePanel.width - 20
     height: parent.height - 20
     y: 10
-    color: "#A0EFEFEF"
+    color: Config.surfaceColor
     radius: 8
     clip: true
 
     Text {
+      color: Config.inkColor
       text: ""
     }
 
@@ -86,6 +89,7 @@ Item {
         height: 36
 
         Text {
+          color: Config.inkColor
           Layout.preferredWidth: 120
           horizontalAlignment: Text.AlignHCenter
           font.pixelSize: 18
@@ -114,6 +118,7 @@ Item {
             }
           }
           Text {
+            color: Config.inkColor
             anchors.left: avatar.right
             anchors.leftMargin: 4
             font.pixelSize: 20
@@ -128,6 +133,7 @@ Item {
           }
         }
         Text {
+          color: Config.inkColor
           Layout.preferredWidth: 50
           horizontalAlignment: Text.AlignHCenter
           font.pixelSize: 20
@@ -140,6 +146,7 @@ Item {
           }
         }
         Text {
+          color: Config.inkColor
           Layout.preferredWidth: 50
           horizontalAlignment: Text.AlignHCenter
           font.pixelSize: 20
@@ -147,6 +154,7 @@ Item {
           text: win
         }
         Text {
+          color: Config.inkColor
           Layout.preferredWidth: 50
           horizontalAlignment: Text.AlignHCenter
           font.pixelSize: 20
@@ -154,6 +162,7 @@ Item {
           text: lose
         }
         Text {
+          color: Config.inkColor
           Layout.preferredWidth: 50
           horizontalAlignment: Text.AlignHCenter
           font.pixelSize: 20
@@ -161,6 +170,7 @@ Item {
           text: draw
         }
         Text {
+          color: Config.inkColor
           Layout.preferredWidth: 50
           horizontalAlignment: Text.AlignHCenter
           font.pixelSize: 20
@@ -168,6 +178,7 @@ Item {
           text: total
         }
         Text {
+          color: Config.inkColor
           Layout.preferredWidth: 50
           horizontalAlignment: Text.AlignHCenter
           font.pixelSize: 20
@@ -185,7 +196,7 @@ Item {
     y: 10
     anchors.right: parent.right
     anchors.rightMargin: 10
-    color: "#88EEEEEE"
+    color: Config.surfaceColor
     radius: 8
 
     ColumnLayout {

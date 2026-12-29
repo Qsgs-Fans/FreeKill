@@ -39,6 +39,21 @@
 #include <cstring>
 #include "texture.h"
 
+namespace {
+// 旧 QML 拼接的文件名可能未转义。仅对本地资源还原被拆分的部分，不能再解码已还原的路径。
+QString resolveLocalPath(const QUrl &url)
+{
+    QString path = QQmlFile::urlToLocalFileOrQrc(url);
+    if (path.isEmpty())
+        return path;
+    if (url.hasQuery())
+        path += QLatin1Char('?') + url.query(QUrl::FullyDecoded);
+    if (url.hasFragment())
+        path += QLatin1Char('#') + url.fragment(QUrl::FullyDecoded);
+    return path;
+}
+} // namespace
+
 #define SAFE_DELETE(p) {if(p) { delete (p); (p)=NULL;} }
 
 SkeletonAnimationFbo::SkeletonAnimationFbo(QQuickItem *parent)
@@ -674,7 +689,8 @@ void SkeletonAnimationFbo::loadSkeletonAndAtlasDataSync()
         return;
     }
 
-    const QString skeletonPath = QQmlFile::urlToLocalFileOrQrc(mSkeletonDataFile);
+
+    const QString skeletonPath = resolveLocalPath(mSkeletonDataFile);
 
     // 检测（或确认）Spine 版本：显式指定优先，否则从文件自动检测
     const int effective = (mSpineVersion == SpineVersion::Auto)
@@ -696,7 +712,7 @@ void SkeletonAnimationFbo::loadSkeletonAndAtlasDataSync()
 
     mBackend->setEventCallback([this](const SpineEventInfo &info) { onSpineEvent(info); });
 
-    const QString atlasPath = QQmlFile::urlToLocalFileOrQrc(mAtlasFile);
+    const QString atlasPath = resolveLocalPath(mAtlasFile);
     // 支持 .json 与 .skel（3.4+）；Spine 2.1 运行时无二进制读取器，.skel 会加载失败
     if (!mBackend->load(skeletonPath, atlasPath, mScale, mSkin)) {
         qWarning() << "SkeletonAnimation: 加载骨架失败。"
@@ -742,8 +758,8 @@ void SkeletonAnimationFbo::loadSkeletonAndAtlasDataAsync()
     }
 
     // 快照当前参数；后台线程只读这些值，绝不触碰 this。
-    const QString skeletonPath = QQmlFile::urlToLocalFileOrQrc(mSkeletonDataFile);
-    const QString atlasPath = QQmlFile::urlToLocalFileOrQrc(mAtlasFile);
+    const QString skeletonPath = resolveLocalPath(mSkeletonDataFile);
+    const QString atlasPath = resolveLocalPath(mAtlasFile);
     const float scale = mScale;
     const QString skin = mSkin;
     const int versionHint = mSpineVersion;

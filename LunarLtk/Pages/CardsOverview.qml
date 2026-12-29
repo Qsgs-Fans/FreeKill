@@ -13,11 +13,13 @@ import LunarLtk.Components
 W.PageBase {
   id: root
 
+  Rectangle { anchors.fill: parent; z: -10; color: Config.panelColor }
+
   property bool loaded: false
 
   Rectangle {
     anchors.fill: listView
-    color: "#88EEEEEE"
+    color: Config.surfaceColor
     radius: 6
   }
 
@@ -32,7 +34,7 @@ W.PageBase {
       id: packages
     }
 
-    highlight: Rectangle { color: "#E91E63"; radius: 5 }
+    highlight: Rectangle { color: Config.selectedColor; radius: 5 }
     highlightMoveDuration: 500
 
     delegate: Item {
@@ -40,6 +42,7 @@ W.PageBase {
       height: 40
 
       Text {
+        color: Config.inkColor
         text: Lua.tr(name)
         anchors.centerIn: parent
       }
@@ -188,7 +191,7 @@ W.PageBase {
     y: 10
     anchors.right: parent.right
     anchors.rightMargin: 10
-    color: "#88EEEEEE"
+    color: Config.surfaceColor
     radius: 8
 
     property int cid: 1
@@ -270,6 +273,7 @@ W.PageBase {
 
         TextEdit {
           id: cardText
+          color: Config.inkColor
 
           property var savedtext: []
           function clearSavedText() {
@@ -301,6 +305,7 @@ W.PageBase {
             Button {
               Layout.fillWidth: true
               contentItem: Text {
+                color: Config.inkColor
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter

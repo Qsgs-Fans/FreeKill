@@ -27,7 +27,7 @@ Rectangle {
       msg: data.msg,
       userName: data.userName,
       time: data.time,
-      isSelf: data.sender === Self.id,
+      isSelf: data.sender === Cpp.self.id,
     })
   }
 
@@ -127,6 +127,7 @@ Rectangle {
 
       Text {
         id: unameLbl
+        color: Config.inkColor
         anchors.left: isSelf ? undefined : avatarPic.right
         anchors.right: !isSelf ? undefined : avatarPic.left
         anchors.margins: 6
@@ -135,23 +136,21 @@ Rectangle {
           + ' <font color="grey">[' + time + "]</font>"
       }
 
-      Rectangle {
+      Text {
         anchors.left: isSelf ? undefined : avatarPic.right
-        anchors.right: !isSelf ? undefined : avatarPic.left
-        anchors.margins: 4
+        anchors.right: isSelf ? avatarPic.left : undefined
+        anchors.leftMargin: 8
+        anchors.rightMargin: 8
         anchors.top: unameLbl.bottom
-        width: Math.min(parent.width - 80, childrenRect.width + 12)
-        height: childrenRect.height + 12
-        radius: 8
-        color: isSelf ? "lightgreen" : "lightsteelblue"
-        Text {
-          width: Math.min(contentWidth, parent.parent.width - 80 - 12)
-          x: 6; y: 6
-          text: msg
-          wrapMode: Text.WrapAnywhere
-          font.family: Config.libianName
-          font.pixelSize: 16
-        }
+        anchors.topMargin: 3
+        width: Math.max(1, parent.width - avatarPic.width - 16)
+        horizontalAlignment: isSelf ? Text.AlignRight : Text.AlignLeft
+        color: Config.inkColor
+        text: msg
+        wrapMode: Text.Wrap
+        font.family: Config.libianName
+        font.pixelSize: 16
+        lineHeight: 1.35
       }
 
       W.TapHandler {
@@ -172,6 +171,7 @@ Rectangle {
         id: chatLogBox
         anchors.fill: parent
         anchors.margins: 10
+        chatHistory: true
         delegate: avatarDelegate
         //font.pixelSize: 14
       }
@@ -270,7 +270,7 @@ Rectangle {
         // color: "#040403"
         // radius: 3
         // border.width: 1
-        // border.color: "#A6967A"
+        // border.color: Config.lineColor
 
         // color: "white"
         clip: true

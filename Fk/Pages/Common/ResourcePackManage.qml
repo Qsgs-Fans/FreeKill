@@ -11,6 +11,8 @@ import Fk.Widgets as W
 W.PageBase {
   id: root
 
+  Rectangle { anchors.fill: parent; z: -10; color: Config.panelColor }
+
   property var currentEnabled: []
   property var fullAvailableList: []
   property var fullEnabledList: []
@@ -175,8 +177,8 @@ W.PageBase {
 
     Rectangle {
       radius: 16
-      color: "#80FFFFFF"
-      border.color: "#eeeeee"
+      color: Config.surfaceColor
+      border.color: Config.lineColor
       //opacity: 0.5
 
       border.width: 1
@@ -233,8 +235,8 @@ W.PageBase {
 
     Rectangle {
       radius: 16
-      color: "#80FFFFFF"
-      border.color: "#eeeeee"
+      color: Config.surfaceColor
+      border.color: Config.lineColor
       //opacity: 0.5
 
       border.width: 1
@@ -277,6 +279,7 @@ W.PageBase {
                 }
               }
               Text {
+                color: Config.inkColor
                 text: name
                 font.bold: true
                 font.pixelSize: 16

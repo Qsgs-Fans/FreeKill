@@ -26,8 +26,8 @@ W.PageBase {
   property bool playersAltered: false // 有人加入或离开房间
   readonly property bool isRoomObserver: Config.observing
 
-  property string bgColor: '#e1ffffff'
-  property string borderColor: '#acbebc'
+  property color bgColor: Config.surfaceColor
+  property color borderColor: Config.lineColor
 
   property alias photoModel: photoModel
   property alias photos: photos
@@ -79,14 +79,15 @@ W.PageBase {
     y: 20
 
     color: roomScene.bgColor
-    radius: 6
-    width: 280
+    radius: 16
+    width: 248
     height: parent.height - 40
     border.color: roomScene.borderColor
-    border.width: 2
+    border.width: 1
 
     Text {
       id: roomSettingsTitle
+      color: Config.inkColor
       width: parent.width
       height: 30
       y: 10
@@ -148,9 +149,9 @@ W.PageBase {
     height: roomScene.height - 40
 
     color: roomScene.bgColor
-    radius: 6
+    radius: 16
     border.color: roomScene.borderColor
-    border.width: 2
+    border.width: 1
 
     Item {
       id: topArea
@@ -159,9 +160,9 @@ W.PageBase {
       Text {
         id: topAreaTitle
         text: Lua.tr(Lua.client.settings?.gameMode ?? "")
-        color: '#252928'
+        color: Config.inkColor
         font.bold: true
-        font.pixelSize: 30
+        font.pixelSize: 22
         x: 12; y: 10
       }
 
@@ -190,7 +191,7 @@ W.PageBase {
           Text {
             height: parent.height
             verticalAlignment: Text.AlignVCenter
-            color: '#283030'
+            color: Config.inkColor
             text: `<font color='#609622'>${parent.realPlayerNum.toString()}</font>/${roomScene.playerNum.toString()}`
             textFormat: Text.RichText
             font.letterSpacing: 3
@@ -199,7 +200,7 @@ W.PageBase {
           Text {
             height: parent.height
             verticalAlignment: Text.AlignVCenter
-            color: '#283030'
+            color: Config.inkColor
             text: roomScene.playerNum - parent.realPlayerNum === 0 ? "     已满" : `${roomScene.playerNum - parent.realPlayerNum}个空位`
             font.bold: true
           }
@@ -271,9 +272,9 @@ W.PageBase {
       textFont.pixelSize: 20
       width: 120
       height: 35
-      title.color: '#e1f5f3'
+      title.color: Config.inkColor
       bg.radius: 10
-      bg.color: '#8eb1ab'
+      bg.color: Config.selectedColor
       border.width: 0
       visible: Cpp.quickStartMode !== ""
       onClicked: {
@@ -287,9 +288,9 @@ W.PageBase {
       textFont.pixelSize: 20
       width: 70
       height: 35
-      title.color: '#e1f5f3'
+      title.color: Config.inkColor
       bg.radius: 10
-      bg.color: '#8eb1ab'
+      bg.color: Config.selectedColor
       border.width: 0
       enabled: !isFull
       onClicked: if (enabled) Cpp.notifyServer("SwitchToPlayer", "")
@@ -301,9 +302,9 @@ W.PageBase {
       textFont.pixelSize: 20
       width: 100
       height: 35
-      title.color: '#e1f5f3'
+      title.color: Config.inkColor
       bg.radius: 10
-      bg.color: '#8eb1ab'
+      bg.color: Config.selectedColor
       border.width: 0
       onClicked: {
         room_drawer.sourceComponent =
@@ -320,9 +321,9 @@ W.PageBase {
       textFont.pixelSize: 20
       width: 70
       height: 35
-      title.color: '#e1f5f3'
+      title.color: Config.inkColor
       bg.radius: 10
-      bg.color: '#8eb1ab'
+      bg.color: Config.selectedColor
       border.width: 0
       onClicked: Mediator.notify(this, Command.IWantToChat);
     }
@@ -333,9 +334,9 @@ W.PageBase {
       textFont.pixelSize: 20
       width: 100
       height: 35
-      title.color: '#e1f5f3'
+      title.color: Config.inkColor
       bg.radius: 10
-      bg.color: '#8eb1ab'
+      bg.color: Config.selectedColor
       border.width: 0
       visible: canKickOwner && isFull && !isOwner && !roomScene.isRoomObserver
       onClicked: {
@@ -358,9 +359,9 @@ W.PageBase {
         textFont.pixelSize: 20
         width: isReady ? 100 : 50
         height: 35
-        title.color: '#e1f5f3'
+        title.color: Config.inkColor
         bg.radius: 10
-        bg.color: '#8eb1ab'
+        bg.color: Config.selectedColor
         border.width: 0
         visible: !isOwner && !roomScene.isRoomObserver
         enabled: !opTimer.running
@@ -375,9 +376,9 @@ W.PageBase {
         textFont.pixelSize: 20
         width: 120
         height: 35
-        title.color: '#e1f5f3'
+        title.color: Config.inkColor
         bg.radius: 10
-        bg.color: '#8eb1ab'
+        bg.color: Config.selectedColor
         border.width: 0
         visible: isOwner && !isFull
         enabled: Config.serverFeatures.includes("AddRobot") && canAddRobot
@@ -397,9 +398,9 @@ W.PageBase {
         textFont.pixelSize: 20
         width: 100
         height: 35
-        title.color: '#e1f5f3'
+        title.color: Config.inkColor
         bg.radius: 10
-        bg.color: '#8eb1ab'
+        bg.color: Config.selectedColor
         border.width: 0
         visible: isOwner && isFull && !Config.observing
         enabled: isAllReady
@@ -412,16 +413,16 @@ W.PageBase {
 
   Rectangle {
     id: observeArea
-    width: 105
+    width: 168
     anchors.right: parent.right
     anchors.rightMargin: 15
     y: 20
     height: roomScene.height - 40
 
     color: roomScene.bgColor
-    radius: 6
+    radius: 16
     border.color: roomScene.borderColor
-    border.width: 2
+    border.width: 1
 
     Column {
       id: observerCol
@@ -434,7 +435,7 @@ W.PageBase {
       spacing: 8
       Text {
         text: "旁观席"
-        color: '#8fa19f'
+        color: Config.mutedColor
         font.bold: true
         font.pixelSize: 20
         anchors.left: parent.left
@@ -447,7 +448,7 @@ W.PageBase {
           height: 26
           font.bold: true
           font.pixelSize: 21
-          color: '#798b89'
+          color: Config.mutedColor
           anchors.right: parent.right
           anchors.rightMargin: 7
           horizontalAlignment: Text.AlignRight
@@ -545,9 +546,9 @@ W.PageBase {
     height: Config.winHeight * 0.9
     anchors.centerIn: parent
     background: Rectangle {
-      color: "#EEEEEEEE"
+      color: Config.glassColor
       radius: 5
-      border.color: "#A6967A"
+      border.color: Config.lineColor
       border.width: 1
     }
     Loader {
@@ -715,7 +716,10 @@ W.PageBase {
     }
   }
 
+  property string serverRoomId: ""
+
   function setRoomOwner(sender, data) {
+    if (Number.isSafeInteger(data[1]) && data[1] > 0) roomScene.serverRoomId = String(data[1]);
     // jsonData: int uid of the owner
     const uid = data[0];
 

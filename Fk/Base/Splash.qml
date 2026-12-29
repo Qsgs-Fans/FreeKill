@@ -7,7 +7,7 @@ import Fk
 
 Rectangle {
   id: splash
-  color: "#EEEEEE"
+  color: Config.panelColor
   z: 100
 
   property bool loading: true
@@ -28,7 +28,7 @@ Rectangle {
     Image {
       id: logo
       source: Cpp.path + "/image/icon.png"
-      width: 96
+      width: 120
       height: width
       opacity: 0
     }
@@ -39,8 +39,9 @@ Rectangle {
       Text {
         id: fktext
         text: qsTr("FreeKill")
-        // color: "#ffffff"
-        font.pixelSize: 40
+        color: Config.inkColor
+        font.pixelSize: 54
+        font.bold: true
         opacity: 0
       }
 
@@ -51,7 +52,7 @@ Rectangle {
         Text {
           id: free
           text: qsTr("Free")
-          // color: "#ffffff"
+          color: Config.accentColor
           font.pixelSize: 20
           opacity: 0
           Layout.alignment: Qt.AlignVCenter | Qt.AlignHCenter
@@ -60,7 +61,7 @@ Rectangle {
         Text {
           id: open
           text: qsTr("Open")
-          // color: "#ffffff"
+          color: Config.accentColor
           font.pixelSize: 20
           opacity: 0
           Layout.alignment: Qt.AlignVCenter | Qt.AlignHCenter
@@ -69,7 +70,7 @@ Rectangle {
         Text {
           id: flexible
           text: qsTr("Flexible")
-          // color: "#ffffff"
+          color: Config.accentColor
           font.pixelSize: 20
           opacity: 0
           Layout.alignment: Qt.AlignVCenter | Qt.AlignHCenter
@@ -81,7 +82,7 @@ Rectangle {
   Text {
     id: text
     text: qsTr("Press Any Key...")
-    // color: "#ffffff"
+    color: Config.accentColor
     opacity: 0
     font.pointSize: 15
     horizontalAlignment: Text.AlignHCenter

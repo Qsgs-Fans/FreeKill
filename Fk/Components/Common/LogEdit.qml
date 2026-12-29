@@ -8,10 +8,11 @@ import Fk.Widgets as W
 
 ListView {
   id: root
+  property bool chatHistory: false
 
   clip: true
 
-  highlight: Rectangle { color: "#EEEEEE"; radius: 5 }
+  highlight: Rectangle { color: root.chatHistory ? "transparent" : Config.lineColor; radius: 5 }
   highlightMoveDuration: 500
 
   ScrollBar.vertical: ScrollBar {
@@ -34,6 +35,7 @@ ListView {
     }
 
     TextEdit {
+      color: Config.inkColor
       z: -1 // 挡住我taphandler了
       text: logText
       width: parent.width

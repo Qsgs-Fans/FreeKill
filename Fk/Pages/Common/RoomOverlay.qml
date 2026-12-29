@@ -8,14 +8,24 @@ W.PageBase {
   id: root
 
   required property var gameContent
-  readonly property real gameScale: 0.8
+  // 窗口改变时实时重算菜单和房间画面，只有开合本身参与动画。
+  readonly property real inset: Math.min(16, width * 0.015)
+  readonly property real railWidth: Math.max(166, Math.round(width * 0.172))
+  readonly property real slotWidth: width - railWidth - 2 * inset - 14
+  readonly property real gameScale: Math.max(0, Math.min(slotWidth / Math.max(1, width),
+                                                       1 - 116 / Math.max(1, height)))
+  readonly property real sceneWidth: width * gameScale
+  readonly property real sceneLeft: inset + (slotWidth - sceneWidth) / 2
+  readonly property real sceneTop: height * (1 - gameScale) / 2
   property bool overlayOpened: false
+  property real menuProgress: overlayOpened ? 1 : 0
+  Behavior on menuProgress { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
 
   Rectangle {
     id: gameContentRect
     // color: "#60ED1E1E"
     color: "transparent"
-    visible: false
+    visible: root.overlayOpened
     width: root.gameContent.width
     height: root.gameContent.height
     x: root.gameContent.x
@@ -61,22 +71,10 @@ W.PageBase {
   }
 
   function openOverlay() {
-    gameContent.scale = root.gameScale;
-    // 左右各留20px
-    const scale = (1 - gameScale) / 2;
-    gameContent.x = 40 - gameContent.width * scale;
-    // gameContent.y = gameContent.height * scale - 20;
-
-    gameContentRect.visible = true;
     root.overlayOpened = true;
   }
 
   function closeOverlay() {
-    gameContent.scale = 1;
-    gameContent.x = 0;
-    gameContent.y = 0;
-
-    gameContentRect.visible = false;
     root.overlayOpened = false;
   }
 }
