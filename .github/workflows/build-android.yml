@@ -2,6 +2,11 @@ name: Build For Android
 
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: '同时上传到 GitHub Release'
+        type: boolean
+        default: false
   push:
     tags:
       - '*'
@@ -200,7 +205,9 @@ jobs:
         path: build/android-build/build/outputs/apk/release/android-build-release-unsigned.apk
 
   release:
-    name: Release APK
+    name: Sign Android APK
+    env:
+      CERT_SHA256: f9c304ebe2633cdb96dacc1ec90212f0c0035303e73aa027acabdf07abef7255
     needs: build
     runs-on: ubuntu-latest
     steps:
@@ -226,28 +233,55 @@ jobs:
         name: apk
         path: apk
 
-    - uses: r0adkll/sign-android-release@v1
-      name: Sign app APK
-      # ID used to access action output
-      id: sign_app
-      with:
-        releaseDirectory: apk
-        signingKeyBase64: ${{ secrets.KEY_STORE }}
-        alias: ${{ secrets.KEY_STORE_ALIAS }}
-        keyStorePassword: ${{ secrets.KEY_STORE_PASSWORD }}
+    - name: Verify unsigned APK
       env:
-        # override default build-tools version (29.0.3) -- optional
-        BUILD_TOOLS_VERSION: "34.0.0"
-
-    - name: Rename APK
+        TAG: ${{ steps.releasetag.outputs.tag }}
       run: |
-        mv ${{ steps.sign_app.outputs.signedReleaseFile }} \
-          apk/FreeKill-${{ steps.releasetag.outputs.tag }}.apK
+        VERSION="${TAG#v}"
+        BT="$ANDROID_HOME/build-tools/35.0.0"
+        echo "BT=$BT" >> "$GITHUB_ENV"
+        echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+        echo "APK=FreeKill-$TAG.apk" >> "$GITHUB_ENV"
+        mv apk/android-build-release-unsigned.apk unsigned.apk
+        "$BT/aapt" dump badging unsigned.apk > badging
+        grep -F "package: name='org.notify.FreeKill' versionCode='$((10#${VERSION//./}))' versionName='$VERSION'" badging
+        grep -Fx "native-code: 'arm64-v8a'" badging
+        "$BT/zipalign" -c -p 4 unsigned.apk
+
+    - name: Sign APK
+      env:
+        KEY_STORE: ${{ secrets.KEY_STORE }}
+        KEY_STORE_ALIAS: ${{ secrets.KEY_STORE_ALIAS }}
+        KEY_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
+      run: |
+        umask 077
+        store=$(mktemp "$RUNNER_TEMP/fk.XXXXXXXX")
+        trap 'rm -f "$store"' EXIT
+        printf '%s' "${KEY_STORE:?}" | base64 --decode > "$store"
+        unset KEY_STORE
+        "$BT/apksigner" sign --ks "$store" --ks-key-alias "${KEY_STORE_ALIAS:?}" \
+          --ks-pass env:KEY_STORE_PASSWORD --out "$APK" unsigned.apk
+
+    - name: Verify release certificate
+      run: |
+        "$BT/apksigner" verify --print-certs "$APK" > certs
+        test "$(sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p' certs)" = "$CERT_SHA256"
+        sha256sum "$APK" | tee SHA256SUMS
+
+    - name: Save signed APK
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      with:
+        name: FreeKill-v${{ env.VERSION }}-android-arm64-signed
+        path: |
+          ${{ env.APK }}
+          SHA256SUMS
+        if-no-files-found: error
+        compression-level: 0
 
     - name: Upload Release APK
+      if: github.ref_type == 'tag' || inputs.publish
       uses: softprops/action-gh-release@v1
       with:
         token: ${{ secrets.MY_TOKEN }}
         tag_name: ${{ steps.releasetag.outputs.tag }}
-        files: apk/FreeKill-${{ steps.releasetag.outputs.tag }}.apK
-
+        files: ${{ env.APK }}

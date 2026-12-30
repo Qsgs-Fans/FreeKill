@@ -2,6 +2,11 @@ name: Build For Windows 10+
 
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: '同时上传到 GitHub Release'
+        type: boolean
+        default: false
   push:
     tags:
       - '*'
@@ -160,6 +165,7 @@ jobs:
         path: FreeKill-release.7z
 
   release:
+    if: github.ref_type == 'tag' || inputs.publish
     name: Release
     needs: build
     runs-on: ubuntu-latest

@@ -22,8 +22,8 @@ jobs:
       GH_REPO: Qsgs-Fans/FreeKill
       # 发布前一起审核版本、CNB 构建提交与未签名 APK 摘要。禁止从手动输入指定签名内容。
       VERSION: '0.5.28'
-      SOURCE: d12955fe8e2266be6fdb8dfc95f2deb603283ee9
-      APK_SHA256: 4fab73acafecf6f2b369eddae7c559ebde51418c1fd6788632a66c0ff31167f9
+      SOURCE: 90031fd16735536af3085c03abb5df395150eab9
+      APK_SHA256: e369dfbb507b665c669d7f9c34289c120074d28b5211a99e125c4460082696c6
       CERT_SHA256: f9c304ebe2633cdb96dacc1ec90212f0c0035303e73aa027acabdf07abef7255
     defaults:
       run:
@@ -36,8 +36,11 @@ jobs:
           test "$(gh api "repos/$GH_REPO/commits/$SOURCE" --jq .sha)" = "$SOURCE"
           tags=$(gh api "repos/$GH_REPO/git/matching-refs/tags/v$VERSION" --jq '.[].ref')
           if grep -Fxq "refs/tags/v$VERSION" <<< "$tags"; then
-            echo "::error::Tag v$VERSION already exists"
-            exit 1
+            tag_sha=$(gh api "repos/$GH_REPO/commits/v$VERSION" --jq .sha)
+            if [[ $tag_sha != "$SOURCE" ]]; then
+              echo "::error::Tag v$VERSION already exists at $tag_sha (expected $SOURCE)"
+              exit 1
+            fi
           fi
           echo "BT=$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_ENV"
           echo "APK=FreeKill-v$VERSION.apk" >> "$GITHUB_ENV"
@@ -88,7 +91,11 @@ jobs:
       - name: Publish release
         if: inputs.publish
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.MY_TOKEN || github.token }}
         run: |
-          gh release create "v$VERSION" "$APK" --target "$SOURCE" --title "v$VERSION" --latest \
-            --notes "Android arm64"
+          if gh release view "v$VERSION" -R "$GH_REPO" >/dev/null 2>&1; then
+            gh release upload "v$VERSION" "$APK" -R "$GH_REPO" --clobber
+          else
+            gh release create "v$VERSION" "$APK" -R "$GH_REPO" --target "$SOURCE" --title "v$VERSION" --latest \
+              --notes "Android arm64"
+          fi
