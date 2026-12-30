@@ -16,6 +16,7 @@ ListView {
   }
 
   id: root
+  property bool classicStyle: false
   readonly property real toastScale: Math.max(0.8, Math.min(2.4,
       width / 1200, (parent ? parent.height : height) / 540))
   clip: true
@@ -34,7 +35,7 @@ ListView {
   }
 
   delegate: Toast {
-    classicStyle: false
+    classicStyle: root.classicStyle
     unit: root.toastScale
     availableWidth: root.width
     required property string text

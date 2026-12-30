@@ -16,10 +16,10 @@ Rectangle {
   property real unit: 1
   property real availableWidth: 1200
   readonly property real paddingWidth: Math.round(28 * unit)
-  width: classicStyle ? message.implicitWidth + 40 : Math.max(paddingWidth + 1, Math.min(availableWidth * 0.88,
+  width: classicStyle ? message.implicitWidth + Math.round(40 * unit) : Math.max(paddingWidth + 1, Math.min(availableWidth * 0.88,
       560 * unit, Math.ceil(message.implicitWidth) + paddingWidth))
-  height: classicStyle ? message.implicitHeight + 20 : Math.max(Math.round(38 * unit), message.implicitHeight + Math.round(16 * unit))
-  radius: Math.round(8 * unit)
+  height: classicStyle ? message.implicitHeight + Math.round(20 * unit) : Math.max(Math.round(38 * unit), message.implicitHeight + Math.round(16 * unit))
+  radius: Math.round((classicStyle ? 16 : 8) * unit)
 
   readonly property real defaultTime: 3000
   property real time: defaultTime
@@ -33,7 +33,7 @@ Rectangle {
   Text {
     id: message
     width: root.classicStyle ? implicitWidth : root.width - root.paddingWidth
-    font.pixelSize: Math.round(15 * root.unit)
+    font.pixelSize: Math.round((root.classicStyle ? 12 : 15) * root.unit)
     wrapMode: root.classicStyle ? Text.NoWrap : Text.Wrap
     maximumLineCount: root.classicStyle ? 2147483647 : 3
     elide: root.classicStyle ? Text.ElideNone : Text.ElideRight

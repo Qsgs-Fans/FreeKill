@@ -180,11 +180,16 @@ W.PageBase {
     }
   }
 
+  readonly property bool inBoardGame: (mainStack.currentItem instanceof Common.RoomPage
+    && mainStack.currentItem.gameContent !== null
+    && mainStack.currentItem.gameContent.objectName !== "WaitingRoom") || Config.replaying
+
   ToastManager {
     id: toast
+    classicStyle: root.inBoardGame
     parent: Overlay.overlay ?? root
     anchors.fill: parent
-    anchors.bottomMargin: Math.round(14 * toastScale)
+    anchors.bottomMargin: Math.round((classicStyle ? 10 : 14) * toastScale)
   }
 
   Loader {
