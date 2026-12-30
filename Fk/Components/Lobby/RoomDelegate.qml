@@ -29,7 +29,7 @@ Item {
       width: capacityText.x - 16
       elide: Text.ElideRight
       text: Lua.tr(root.gameMode) + "  #" + root.roomId
-      font.pixelSize: 13
+      font.pixelSize: Config.uiFontSize(13)
       font.bold: true
       font.strikeout: root.outdated
       color: Config.inkColor
@@ -40,7 +40,7 @@ Item {
       anchors.right: parent.right
       anchors.rightMargin: 10
       text: root.playerNum + "/" + root.capacity
-      font.pixelSize: 13
+      font.pixelSize: Config.uiFontSize(13)
       font.bold: true
       color: root.playerNum >= root.capacity ? Config.mutedColor : Config.accentColor
     }
@@ -52,7 +52,7 @@ Item {
       elide: Text.ElideRight
       visible: !passwordEdit.visible
       color: Config.mutedColor
-      font.pixelSize: 12
+      font.pixelSize: Config.uiFontSize(12)
     }
     Rectangle {
       x: 9; y: parent.height - 3; height: 2
@@ -67,7 +67,7 @@ Item {
       width: enterButton.x - 10
       height: 30
       padding: 4
-      font.pixelSize: 12
+      font.pixelSize: Config.uiFontSize(12)
       echoMode: TextInput.Password
       placeholderText: root.roomName
       ToolTip.visible: hovered
@@ -78,7 +78,7 @@ Item {
       id: enterButton
       text: Lua.tr("Enter")
       enabled: !outdated && !timer.running && playerNum < capacity
-      font.pixelSize: 13
+      font.pixelSize: Config.uiFontSize(13)
       width: 42; height: 32; padding: 0
       font.bold: true
       anchors.bottom: parent.bottom
@@ -95,7 +95,7 @@ Item {
       id: observeButton
       text: Lua.tr("Observe")
       enabled: !outdated && !timer.running
-      font.pixelSize: 13
+      font.pixelSize: Config.uiFontSize(13)
       width: 42; height: 32; padding: 0
       font.bold: true
       anchors.bottom: parent.bottom

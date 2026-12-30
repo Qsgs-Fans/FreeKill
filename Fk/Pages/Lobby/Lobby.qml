@@ -35,7 +35,7 @@ W.PageBase {
     Layout.preferredHeight: 34
     leftPadding: 15
     rightPadding: 15
-    font.pixelSize: 14
+    font.pixelSize: Config.uiFontSize(14)
     contentItem: Text {
       text: control.text
       font: control.font
@@ -154,7 +154,7 @@ W.PageBase {
     Label {
       x: 16; y: 12
       text: "服务器公告"
-      font.pixelSize: 16
+      font.pixelSize: Config.uiFontSize(16)
       font.bold: true
     }
     Rectangle { y: 44; height: 1; width: parent.width; color: Config.lineColor }
@@ -189,6 +189,12 @@ W.PageBase {
     onOpened: root.unreadChat = 0
     background: Rectangle { color: Config.surfaceColor; radius: 16 * chatPanel.uiScale; border.color: Config.lineColor }
     contentItem: Item {
+      MouseArea {
+        anchors.fill: parent
+        acceptedButtons: Qt.AllButtons
+        onWheel: wheel => wheel.accepted = true
+      }
+
       ChatBox {
         id: lobbyChat
         transformOrigin: Item.TopLeft
@@ -218,7 +224,7 @@ W.PageBase {
         width: 9; height: 9; radius: 5; color: "#e5484d"
       }
     }
-    Label { text: "总在线  " + root.serverPlayerNum; font.pixelSize: 13; color: Config.mutedColor }
+    Label { text: "总在线  " + root.serverPlayerNum; font.pixelSize: Config.uiFontSize(13); color: Config.mutedColor }
     Item { Layout.fillWidth: true }
 
     Repeater {
@@ -306,7 +312,7 @@ W.PageBase {
 
             Label {
               text: Lua.tr(pkname)
-              font.pixelSize: 18
+              font.pixelSize: Config.uiFontSize(18)
               // font.bold: true
               textFormat: Text.RichText
               wrapMode: Text.WrapAnywhere
@@ -409,6 +415,7 @@ W.PageBase {
 
   W.PopupLoader {
     id: lobby_drawer
+    modal: true
     padding: 0
     width: Config.winWidth * 0.80
     height: Config.winHeight * 0.95

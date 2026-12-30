@@ -34,6 +34,7 @@ ListView {
   }
 
   delegate: Toast {
+    classicStyle: false
     unit: root.toastScale
     availableWidth: root.width
     required property string text

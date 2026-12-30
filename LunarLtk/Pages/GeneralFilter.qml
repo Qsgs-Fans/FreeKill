@@ -47,12 +47,12 @@ Flickable {
           color: Config.inkColor
           text: Lua.tr("Name")
           font.bold: true
-          font.pixelSize: 14
+          font.pixelSize: Config.uiFontSize(14)
         }
         TextField {
           id: name
           maximumLength: 64
-          font.pixelSize: 18
+          font.pixelSize: Config.uiFontSize(18)
           Layout.rightMargin: 16
           Layout.fillWidth: true
           text: Config.preferredFilter.name
@@ -67,12 +67,12 @@ Flickable {
           color: Config.inkColor
           text: Lua.tr("Title")
           font.bold: true
-          font.pixelSize: 14
+          font.pixelSize: Config.uiFontSize(14)
         }
         TextField {
           id: title
           maximumLength: 64
-          font.pixelSize: 18
+          font.pixelSize: Config.uiFontSize(18)
           Layout.rightMargin: 16
           Layout.fillWidth: true
           text: Config.preferredFilter.id
@@ -87,12 +87,12 @@ Flickable {
           color: Config.inkColor
           text: Lua.tr("Headnote")
           font.bold: true
-          font.pixelSize: 14
+          font.pixelSize: Config.uiFontSize(14)
         }
         TextField {
           id: headnote
           maximumLength: 64
-          font.pixelSize: 18
+          font.pixelSize: Config.uiFontSize(18)
           Layout.rightMargin: 16
           Layout.fillWidth: true
           text: Config.preferredFilter.id
@@ -107,12 +107,12 @@ Flickable {
           color: Config.inkColor
           text: Lua.tr("Endnote")
           font.bold: true
-          font.pixelSize: 14
+          font.pixelSize: Config.uiFontSize(14)
         }
         TextField {
           id: endnote
           maximumLength: 64
-          font.pixelSize: 18
+          font.pixelSize: Config.uiFontSize(18)
           Layout.rightMargin: 16
           Layout.fillWidth: true
           text: Config.preferredFilter.id
@@ -451,12 +451,12 @@ Flickable {
           color: Config.inkColor
           text: Lua.tr("Skill Name")
           font.bold: true
-          font.pixelSize: 14
+          font.pixelSize: Config.uiFontSize(14)
         }
         TextField {
           id: skillName
           maximumLength: 64
-          font.pixelSize: 18
+          font.pixelSize: Config.uiFontSize(18)
           Layout.rightMargin: 16
           Layout.fillWidth: true
           text: Config.preferredFilter.name
@@ -471,12 +471,12 @@ Flickable {
           color: Config.inkColor
           text: Lua.tr("Skill Description")
           font.bold: true
-          font.pixelSize: 14
+          font.pixelSize: Config.uiFontSize(14)
         }
         TextField {
           id: skillDesc
           maximumLength: 64
-          font.pixelSize: 18
+          font.pixelSize: Config.uiFontSize(18)
           Layout.rightMargin: 16
           Layout.fillWidth: true
           text: Config.preferredFilter.id
@@ -495,12 +495,12 @@ Flickable {
           color: Config.inkColor
           text: Lua.tr("Designer")
           font.bold: true
-          font.pixelSize: 14
+          font.pixelSize: Config.uiFontSize(14)
         }
         TextField {
           id: designer
           maximumLength: 64
-          font.pixelSize: 18
+          font.pixelSize: Config.uiFontSize(18)
           Layout.rightMargin: 16
           Layout.fillWidth: true
           text: Config.preferredFilter.name
@@ -515,12 +515,12 @@ Flickable {
           color: Config.inkColor
           text: Lua.tr("Voice Actor")
           font.bold: true
-          font.pixelSize: 14
+          font.pixelSize: Config.uiFontSize(14)
         }
         TextField {
           id: voiceActor
           maximumLength: 64
-          font.pixelSize: 18
+          font.pixelSize: Config.uiFontSize(18)
           Layout.rightMargin: 16
           Layout.fillWidth: true
           text: Config.preferredFilter.name
@@ -535,12 +535,12 @@ Flickable {
           color: Config.inkColor
           text: Lua.tr("Illustrator")
           font.bold: true
-          font.pixelSize: 14
+          font.pixelSize: Config.uiFontSize(14)
         }
         TextField {
           id: illustrator
           maximumLength: 64
-          font.pixelSize: 18
+          font.pixelSize: Config.uiFontSize(18)
           Layout.rightMargin: 16
           Layout.fillWidth: true
           text: Config.preferredFilter.name
@@ -555,12 +555,12 @@ Flickable {
           color: Config.inkColor
           text: Lua.tr("Audio Text")
           font.bold: true
-          font.pixelSize: 14
+          font.pixelSize: Config.uiFontSize(14)
         }
         TextField {
           id: audioText
           maximumLength: 64
-          font.pixelSize: 18
+          font.pixelSize: Config.uiFontSize(18)
           Layout.rightMargin: 16
           Layout.fillWidth: true
           text: Config.preferredFilter.id

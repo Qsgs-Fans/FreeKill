@@ -29,7 +29,7 @@ Item {
         Text {
           text: Self.screenName
           visible: !Config.hideScreenName
-          font.pixelSize: 15
+          font.pixelSize: Config.uiFontSize(15)
           font.bold: true
           textFormat: Text.PlainText
           color: Config.inkColor
@@ -52,7 +52,7 @@ Item {
         }
         Layout.fillWidth: true
         elide: Text.ElideRight
-        font.pixelSize: 12
+        font.pixelSize: Config.uiFontSize(12)
         color: Config.mutedColor
       }
     }

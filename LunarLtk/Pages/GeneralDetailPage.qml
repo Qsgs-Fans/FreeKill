@@ -37,17 +37,22 @@ Item {
     detailGeneralCard.dataModel = Ltk.createGeneralCardModel(general);
   }
 
-  function getSameNameGenerals(general) {
-    if (general === undefined) return [];
-    const g = Ltk.getGeneral(general);
-    if (!g) return [];
-    // 不用Lua.fk.same_generals是为了避免拷贝，这玩意挺大
-    const sameGenerals = Lua.ev(`Fk.same_generals['${g.trueName}']`);
-    if (sameGenerals) {
-      sameGenerals.splice(sameGenerals.indexOf(general), 1);
-      return sameGenerals;
-    }
-    return []
+  function getSameNameGenerals(name) {
+    if (!name) return [];
+    // 图鉴包括禁将和未启用的包，不使用对局选将的可用性过滤。
+    const names = Lua.fn(`function(name)
+      local g = Fk.generals[name]
+      if not g then return {} end
+      local result = {}
+      for _, id in ipairs(Fk.same_generals[g.trueName] or {}) do
+        local other = Fk.generals[id]
+        if id ~= name and other and not other.total_hidden then
+          table.insert(result, id)
+        end
+      end
+      return result
+    end`)(name);
+    return Array.from(names ?? []);
   }
 
   Component {
@@ -76,7 +81,7 @@ Item {
               : "");
           }
           font.bold: true
-          font.pixelSize: 14
+          font.pixelSize: Config.uiFontSize(14)
         }
         Text {
           id: skillAudio
@@ -221,7 +226,7 @@ Item {
         icon.source: Cpp.path + "/image/symbolic/" + modelData[1] + "-symbolic.svg"
         icon.width: 16; icon.height: 16
         icon.color: checked ? Config.accentColor : Config.mutedColor
-        font.pixelSize: 13
+        font.pixelSize: Config.uiFontSize(13)
         font.bold: checked
         leftPadding: 10
         rightPadding: 8
@@ -249,7 +254,7 @@ Item {
     icon.source: Cpp.path + "/image/symbolic/" + iconKey + "-symbolic.svg"
     icon.width: 16; icon.height: 16
     icon.color: Config.accentColor
-    font.pixelSize: 14
+    font.pixelSize: Config.uiFontSize(14)
     font.bold: kind === 0
     opacity: enabled ? 1 : 0.55
     background: Rectangle {
@@ -328,7 +333,7 @@ Item {
         selectByMouse: false
         wrapMode: TextEdit.WordWrap
         textFormat: TextEdit.RichText
-        font.pixelSize: 16
+        font.pixelSize: Config.uiFontSize(16)
         onLinkActivated: (link) => {
           if (link === "back") {
             text = savedtext.pop();
@@ -426,7 +431,7 @@ Item {
               // Layout.fillWidth: true
               text: Lua.tr("Win audio")
               font.bold: true
-              font.pixelSize: 14
+              font.pixelSize: Config.uiFontSize(14)
             }
             Text {
               id: winAudio
@@ -509,7 +514,7 @@ Item {
               Layout.fillWidth: true
               text: Lua.tr("Death audio")
               font.bold: true
-              font.pixelSize: 14
+              font.pixelSize: Config.uiFontSize(14)
             }
             Text {
               id: deathAudio
@@ -659,7 +664,7 @@ Item {
         selectByMouse: false
         wrapMode: TextEdit.WordWrap
         textFormat: TextEdit.RichText
-        font.pixelSize: 18
+        font.pixelSize: Config.uiFontSize(18)
       }
 
       function trans(str) {
@@ -836,7 +841,7 @@ Item {
         TextEdit {
           id: generalSrcArea
           color: Config.inkColor
-          font.pixelSize: 12
+          font.pixelSize: Config.uiFontSize(12)
           Layout.fillWidth: true
           font.family: "Consolas"
           readOnly: true
@@ -1001,7 +1006,7 @@ Item {
             TextEdit {
               id: srcArea
               color: Config.inkColor
-              font.pixelSize: 12
+              font.pixelSize: Config.uiFontSize(12)
               Layout.fillWidth: true
               font.family: "Consolas"
               readOnly: true

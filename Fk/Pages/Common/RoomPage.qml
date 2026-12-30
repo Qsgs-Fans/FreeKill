@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
+import QtQuick.Controls.Material
 import Qt5Compat.GraphicalEffects
 import QtQuick.Dialogs
 
@@ -453,6 +454,12 @@ Item {
 
   Loader {
     id: gameLoader
+    readonly property bool inBoardGame: item !== null && item.objectName !== "WaitingRoom"
+    Material.theme: inBoardGame ? Material.Light : (Config.darkMode ? Material.Dark : Material.Light)
+    Material.accent: inBoardGame ? Material.Pink : Config.accentColor
+    Material.primary: inBoardGame ? Material.Indigo : Config.accentColor
+    Material.background: inBoardGame ? "#fffbfe" : Config.panelColor
+    Material.foreground: inBoardGame ? "#dd000000" : Config.inkColor
     width: parent.width
     height: parent.height
     clip: true

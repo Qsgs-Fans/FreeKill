@@ -61,7 +61,7 @@ W.PageBase {
       Text {
         text: Lua.tr(parent.name)
         font.bold: parent.ListView.isCurrentItem
-        font.pixelSize: 13
+        font.pixelSize: Config.uiFontSize(13)
         color: modList.currentIndex === parent.index ? Config.accentColor : Config.mutedColor
         anchors.centerIn: parent
       }
@@ -102,7 +102,7 @@ W.PageBase {
 
       Text {
         text: Lua.tr(parent.modelData)
-        font.pixelSize: 13
+        font.pixelSize: Config.uiFontSize(13)
         width: parent.width - 12
         horizontalAlignment: Text.AlignHCenter
         elide: Text.ElideRight
@@ -194,7 +194,7 @@ W.PageBase {
           text: "🔍"
           anchors.right: parent.right
           anchors.verticalCenter: parent.verticalCenter
-          font.pixelSize: 15
+          font.pixelSize: Config.uiFontSize(15)
           enabled: word.text !== ""
           onClicked: {
             pkgList.currentIndex = 0;
@@ -205,7 +205,7 @@ W.PageBase {
 
       ToolButton {
         text: Lua.tr("Filter")
-        font.pixelSize: 15
+        font.pixelSize: Config.uiFontSize(15)
         onClicked: {
           lobby_dialog.sourceComponent = Qt.createComponent("GeneralFilter.qml");
           lobby_drawer.open();
@@ -221,7 +221,7 @@ W.PageBase {
 
           contentItem: Text{
             text: Lua.tr("FilterHelp")
-            font.pixelSize: 15
+            font.pixelSize: Config.uiFontSize(15)
             color: "white"
           }
         }
@@ -230,7 +230,7 @@ W.PageBase {
       ToolButton {
         text: Lua.tr("Revert Selection")
         enabled: root.stat === 2
-        font.pixelSize: 15
+        font.pixelSize: Config.uiFontSize(15)
         onClicked: {
           generals.forEach((g) => {
             root.doBanGeneral(g);
@@ -240,7 +240,7 @@ W.PageBase {
 
       ToolButton {
         id: banButton
-        font.pixelSize: 15
+        font.pixelSize: Config.uiFontSize(15)
         text: {
           if (root.stat === 2) return Lua.tr("OK");
           return Lua.tr("BanGeneral");
@@ -258,7 +258,7 @@ W.PageBase {
 
       ToolButton {
         id: banPkgButton
-        font.pixelSize: 15
+        font.pixelSize: Config.uiFontSize(15)
         text: {
           if (root.stat === 1) return Lua.tr("OK");
           return Lua.tr("BanPackage");
@@ -276,7 +276,7 @@ W.PageBase {
 
       ToolButton {
         text: Lua.tr("Quit")
-        font.pixelSize: 15
+        font.pixelSize: Config.uiFontSize(15)
         visible: root.parent instanceof StackView
         onClicked: {
           App.quitPage();
@@ -372,7 +372,7 @@ W.PageBase {
       height: 40
       Label {
         text: "共" + (generals !== undefined ? generals.length : 0) + "个武将"
-        font.pixelSize: 15
+        font.pixelSize: Config.uiFontSize(15)
         anchors.horizontalCenter: parent.horizontalCenter
         horizontalAlignment: Text.AlignHCenter
         font.bold: true

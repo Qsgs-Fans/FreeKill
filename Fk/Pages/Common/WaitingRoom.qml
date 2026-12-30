@@ -13,6 +13,7 @@ import LunarLtk
 
 W.PageBase {
   id: roomScene
+  objectName: "WaitingRoom"
 
   property int playerNum: 0
 

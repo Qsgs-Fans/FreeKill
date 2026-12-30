@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import QtQuick
-import Fk
 import Qt5Compat.GraphicalEffects
 
 import Fk.Widgets as W
@@ -49,9 +48,9 @@ Item {
     width: parent.width - parent.padding * 2
     height: parent.height - parent.padding * 2
     radius: 6
-    color: checked || hover.hovered ? Config.selectedColor : Config.surfaceColor
+    color: checked ? "#3D2E2E" : (hover.hovered ? "#5C3D3D" : "#2A1F1F")
     border.width: checked ? 2 : 1
-    border.color: checked || hover.hovered ? Config.accentColor : Config.lineColor
+    border.color: checked ? "#D4A84B" : (hover.hovered ? "#E8C56A" : "#6B4F3A")
     opacity: enabled ? 1.0 : 0.35
 
     Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutQuad } }
@@ -81,7 +80,7 @@ Item {
     Rectangle {
       anchors.fill: parent
       radius: bg.radius
-      color: Config.accentColor
+      color: "#D4A84B"
       opacity: hover.hovered && enabled ? 0.12 : 0.06
       Behavior on opacity { NumberAnimation { duration: 150 } }
     }
@@ -94,8 +93,6 @@ Item {
 
     Image {
       id: icon
-      layer.enabled: Config.darkMode
-      layer.effect: ColorOverlay { color: Config.inkColor }
       anchors.verticalCenter: parent.verticalCenter
       fillMode: Image.PreserveAspectFit
       visible: source.toString() !== ""
@@ -108,7 +105,7 @@ Item {
       font.weight: Font.Medium
       anchors.verticalCenter: parent.verticalCenter
       text: ""
-      color: checked || hover.hovered ? Config.accentColor : Config.inkColor
+      color: checked ? "#F0D68A" : (hover.hovered ? "#FFF5D6" : "#E8D5B0")
       Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutQuad } }
     }
   }

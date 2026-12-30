@@ -39,12 +39,12 @@ Flickable {
           color: Config.inkColor
           text: Lua.tr("Room Name")
           font.bold: true
-          font.pixelSize: 14
+          font.pixelSize: Config.uiFontSize(14)
         }
         TextField {
           id: name
           maximumLength: 64
-          font.pixelSize: 18
+          font.pixelSize: Config.uiFontSize(18)
           Layout.rightMargin: 16
           Layout.fillWidth: true
           text: Config.preferredFilter.name
@@ -59,12 +59,12 @@ Flickable {
           color: Config.inkColor
           text: Lua.tr("Room ID")
           font.bold: true
-          font.pixelSize: 14
+          font.pixelSize: Config.uiFontSize(14)
         }
         TextField {
           id: id
           maximumLength: 64
-          font.pixelSize: 18
+          font.pixelSize: Config.uiFontSize(18)
           Layout.rightMargin: 16
           Layout.fillWidth: true
           text: Config.preferredFilter.id

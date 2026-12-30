@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Controls.Material
 import QtQuick.Layouts
 import QtMultimedia
 
@@ -16,6 +17,13 @@ import LunarLtk.Components.Photo as PhotoElement
 
 W.PageBase {
   id: roomScene
+
+  // 对局内控件保持 0.5.27 固定配色，不随大厅主题色或深色模式变化
+  Material.theme: Material.Light
+  Material.accent: Material.Pink
+  Material.primary: Material.Indigo
+  Material.background: "#fffbfe"
+  Material.foreground: "#dd000000"
 
   property var agItem // 五谷框
   property var popupItem // 弹窗

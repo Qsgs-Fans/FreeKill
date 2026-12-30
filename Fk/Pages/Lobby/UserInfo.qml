@@ -18,7 +18,7 @@ ColumnLayout {
     Label {
       text: Self.screenName
       visible: !Config.hideScreenName
-      font.pixelSize: 18
+      font.pixelSize: Config.uiFontSize(18)
     }
   }
 
@@ -55,7 +55,7 @@ ColumnLayout {
                 anchors.centerIn: parent
                 text: swatch.checked ? "✓" : ""
                 color: Config.darkMode ? "#171719" : "white"
-                font.pixelSize: 18
+                font.pixelSize: Config.uiFontSize(18)
               }
             }
           }
@@ -68,6 +68,49 @@ ColumnLayout {
       checked: Config.darkMode
       onToggled: Config.setAppearance(Config.themeIndex, checked)
     }
+  }
+
+  RowLayout {
+    Layout.fillWidth: true
+    Layout.minimumHeight: 50
+    spacing: 16
+    Text {
+      Layout.preferredWidth: 100
+      text: "字体大小"
+      color: Config.inkColor
+      font.pixelSize: Config.uiFontSize(13)
+    }
+    Row {
+      spacing: 6
+      Repeater {
+        model: ["小", "中", "大"]
+        delegate: AbstractButton {
+          id: sizeOption
+          required property int index
+          required property string modelData
+          width: 64
+          height: 34
+          checked: Config.fontSizeIndex === index
+          Accessible.role: Accessible.RadioButton
+          text: modelData
+          onClicked: Config.setFontSize(index)
+          contentItem: Text {
+            text: sizeOption.text
+            font.pixelSize: Config.uiFontSize(14)
+            font.bold: sizeOption.checked
+            color: sizeOption.checked ? Config.accentColor : Config.inkColor
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+          }
+          background: Rectangle {
+            radius: 8
+            color: sizeOption.checked || sizeOption.down ? Config.selectedColor : Config.surfaceColor
+            border.color: sizeOption.checked || sizeOption.visualFocus ? Config.accentColor : Config.lineColor
+          }
+        }
+      }
+    }
+    Item { Layout.fillWidth: true }
   }
 
   Timer {
@@ -84,7 +127,7 @@ ColumnLayout {
     TextField {
       id: avatarName
       maximumLength: 64
-      font.pixelSize: 18
+      font.pixelSize: Config.uiFontSize(18)
       text: Self.avatar
       Layout.fillWidth: true
     }

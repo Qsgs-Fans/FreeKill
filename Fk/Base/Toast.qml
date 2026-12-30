@@ -4,7 +4,8 @@ import QtQuick
 import Fk
 
 Rectangle {
-  color: Config.surfaceColor
+  property bool classicStyle: true
+  color: classicStyle ? "white" : Config.surfaceColor
   function show(text, duration) {
     message.text = text;
     time = Math.max(duration, 2 * fadeTime);
@@ -15,9 +16,9 @@ Rectangle {
   property real unit: 1
   property real availableWidth: 1200
   readonly property real paddingWidth: Math.round(28 * unit)
-  width: Math.max(paddingWidth + 1, Math.min(availableWidth * 0.88,
+  width: classicStyle ? message.implicitWidth + 40 : Math.max(paddingWidth + 1, Math.min(availableWidth * 0.88,
       560 * unit, Math.ceil(message.implicitWidth) + paddingWidth))
-  height: Math.max(Math.round(38 * unit), message.implicitHeight + Math.round(16 * unit))
+  height: classicStyle ? message.implicitHeight + 20 : Math.max(Math.round(38 * unit), message.implicitHeight + Math.round(16 * unit))
   radius: Math.round(8 * unit)
 
   readonly property real defaultTime: 3000
@@ -31,12 +32,12 @@ Rectangle {
 
   Text {
     id: message
-    width: root.width - root.paddingWidth
+    width: root.classicStyle ? implicitWidth : root.width - root.paddingWidth
     font.pixelSize: Math.round(15 * root.unit)
-    wrapMode: Text.Wrap
-    maximumLineCount: 3
-    elide: Text.ElideRight
-    color: Config.inkColor
+    wrapMode: root.classicStyle ? Text.NoWrap : Text.Wrap
+    maximumLineCount: root.classicStyle ? 2147483647 : 3
+    elide: root.classicStyle ? Text.ElideNone : Text.ElideRight
+    color: root.classicStyle ? "black" : Config.inkColor
     anchors.centerIn: parent
   }
 
