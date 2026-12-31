@@ -20,6 +20,7 @@
 #include <QStandardPaths>
 #ifdef Q_OS_ANDROID
 #include <QJniObject>
+#include <QJsonArray>
 #endif
 #include <QSslError>
 #include <QTimer>
@@ -76,8 +77,15 @@ namespace {
 
 // 将本地路径或 file:// URL 规范为文件系统路径，保留文件名中的 '#' 与 '?' 而不被 QUrl 截断
 QString localPathFromString(const QString &raw) {
-  if (!raw.startsWith(QLatin1String("file:"), Qt::CaseInsensitive))
+  if (!raw.startsWith(QLatin1String("file:"), Qt::CaseInsensitive)) {
+    // 兼容旧版 QML 先 strip file:// 再传 percent-encoded 中文路径（如 Fs.convertUrlToPath + encodeURIComponent）
+    if (raw.contains(QLatin1Char('%')) && !QFileInfo::exists(raw)) {
+      const QString decoded = QUrl::fromPercentEncoding(raw.toUtf8());
+      if (decoded != raw && QFileInfo::exists(decoded))
+        return decoded;
+    }
     return raw;
+  }
 
   QString normalized = raw;
 #ifdef Q_OS_WIN
@@ -109,6 +117,22 @@ QStringList QmlBackend::ls(const QString &dir) {
   return QDir(localPathFromString(dir))
       .entryList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot);
 }
+
+#if defined(Q_OS_ANDROID) && !defined(FK_SERVER_ONLY)
+QStringList QmlBackend::resourcePackDirectories() {
+  const auto data = QJniObject::callStaticObjectMethod(
+      "org/notify/FreeKill/Helper", "ListResourcePacks", "()Ljava/lang/String;").toString();
+  const auto doc = QJsonDocument::fromJson(data.toUtf8());
+  if (!doc.isArray()) {
+    qWarning() << "[ResourcePacks] Android could not list the app resource_pak directory";
+    return {};
+  }
+  QStringList names;
+  for (const auto &entry : doc.array())
+    names.append(entry.toString());
+  return names;
+}
+#endif
 
 QString QmlBackend::pwd() { return QDir::currentPath(); }
 

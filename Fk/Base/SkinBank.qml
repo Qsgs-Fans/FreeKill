@@ -47,7 +47,7 @@ QtObject {
     if (typeof Config !== "undefined" && Config.enabledResourcePacks) {
       for (const packName of Config.enabledResourcePacks) {
         for (const dir of dirs) {
-          const resPath = Cpp.path + "/resource_pak/" + encodeSegment(packName) + "/packages/" + encodeRelPath(dir + path + name + suffix);
+          const resPath = ResourcePacks.urlFor(packName) + "/packages/" + encodeRelPath(dir + path + name + suffix);
           if (Fs.exists(resPath)) return resPath;
         }
       }
@@ -64,7 +64,7 @@ QtObject {
     suffix = suffix ?? ".png";
     if (typeof Config !== "undefined" && Config.enabledResourcePacks) {
       for (const packName of Config.enabledResourcePacks) {
-        const resPath = Cpp.path + "/resource_pak/" + encodeSegment(packName) + "/packages/" + encodeRelPath(extension + path + name + suffix);
+        const resPath = ResourcePacks.urlFor(packName) + "/packages/" + encodeRelPath(extension + path + name + suffix);
         if (Fs.exists(resPath)) return resPath;
       }
     }
@@ -77,9 +77,9 @@ QtObject {
   function searchAudioResourceWithExtension(extension, path, name, suffix = ".mp3") {
     if (typeof Config !== "undefined" && Config.enabledResourcePacks) {
       for (const packName of Config.enabledResourcePacks) {
-        const resPath = `${Cpp.path}/resource_pak/${encodeSegment(packName)}/packages/${encodeRelPath(extension + path + name + suffix)}`;
+        const resPath = `${ResourcePacks.urlFor(packName)}/packages/${encodeRelPath(extension + path + name + suffix)}`;
         if (Fs.exists(resPath)) {
-          return `./resource_pak/${packName}/packages/${extension}${path}${name}`;
+          return `${ResourcePacks.pathFor(packName)}/packages/${extension}${path}${name}`;
         }
       }
     }
@@ -92,12 +92,12 @@ QtObject {
 
   // 尝试在资源包中根据路径查找音效
   function searchAudioResourceByPath(path) {
-    const normalizedPath = path.replace(/^\.?\//, "/");
+    const normalizedPath = "/" + path.replace(/^\.?\//, "");
     if (typeof Config !== "undefined" && Config.enabledResourcePacks) {
       for (const packName of Config.enabledResourcePacks) {
-        const resPath = `${Cpp.path}/resource_pak/${encodeSegment(packName)}${encodeRelPath(normalizedPath)}`;
+        const resPath = `${ResourcePacks.urlFor(packName)}${encodeRelPath(normalizedPath)}`;
         if (Fs.exists(resPath)) {
-          return `./resource_pak/${packName}${normalizedPath}`;
+          return `${ResourcePacks.pathFor(packName)}${normalizedPath}`;
         }
       }
     }
@@ -112,7 +112,7 @@ QtObject {
     suffix = suffix ?? ".png";
     if (typeof Config !== "undefined" && Config.enabledResourcePacks) {
       for (const packName of Config.enabledResourcePacks) {
-        const resPath = Cpp.path + "/resource_pak/" + encodeSegment(packName) + encodeRelPath(path + name + suffix);
+        const resPath = ResourcePacks.urlFor(packName) + encodeRelPath(path + name + suffix);
         if (Fs.exists(resPath)) return resPath;
       }
     }

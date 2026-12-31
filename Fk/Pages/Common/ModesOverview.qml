@@ -35,11 +35,11 @@ W.PageBase {
 
       ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 8
+        anchors.margins: 6
         spacing: 6
 
         Text {
-          Layout.leftMargin: 10
+          Layout.leftMargin: 8
           Layout.topMargin: 4
           text: Lua.tr("Modes Overview")
           color: Config.surfaceFaintTextColor
@@ -62,11 +62,20 @@ W.PageBase {
             required property string orig_name
             required property int index
             width: listView.width
-            height: 68
-            radius: 17
+            height: 48
+            radius: 8
             readonly property bool active: listView.currentIndex === index
-            color: active ? Config.primaryContainerColor
-                 : (modeHover.hovered ? Qt.alpha(Config.surfaceTextColor, 0.05) : "transparent")
+            color: modeHover.hovered && !active ? Qt.alpha(Config.surfaceTextColor, 0.05) : "transparent"
+
+            Rectangle {
+              visible: modeDel.active
+              x: 0
+              anchors.verticalCenter: parent.verticalCenter
+              width: 3
+              height: 24
+              radius: 1.5
+              color: Config.primaryColor
+            }
 
             HoverHandler { id: modeHover }
 
@@ -74,13 +83,13 @@ W.PageBase {
               anchors.verticalCenter: parent.verticalCenter
               anchors.left: parent.left
               anchors.right: parent.right
-              anchors.leftMargin: 14
-              anchors.rightMargin: 10
+              anchors.leftMargin: 7
+              anchors.rightMargin: 5
               text: modeDel.name
-              color: modeDel.active ? Config.primaryContainerTextColor : Config.surfaceVarTextColor
+              color: modeDel.active ? Config.primaryColor : Config.surfaceVarTextColor
               font.family: Config.fontBody
-              font.pixelSize: Config.uiFontSize(13)
-              font.weight: modeDel.active ? Font.DemiBold : Font.Medium
+              font.pixelSize: Config.uiFontSize(15)
+              font.weight: modeDel.active ? Font.DemiBold : Font.Normal
               elide: Text.ElideRight
             }
 

@@ -24,6 +24,7 @@ RowLayout {
     id: heading
     Layout.fillWidth: true
     Layout.minimumWidth: 0
+    Layout.preferredWidth: 510
     elide: Text.ElideRight
     font.family: Config.fontBody
     font.pixelSize: Config.uiFontSize(18)
@@ -33,7 +34,11 @@ RowLayout {
 
   W.MTextField {
     id: search
-    Layout.preferredWidth: Math.min(340, header.width * 0.4)
+    // 用布局权重分配剩余宽度，避免搜索框尺寸反过来改变顶栏宽度。
+    Layout.fillWidth: true
+    Layout.minimumWidth: 100
+    Layout.preferredWidth: 340
+    Layout.maximumWidth: 340
     leadingIcon: "search"
     clearable: true
   }

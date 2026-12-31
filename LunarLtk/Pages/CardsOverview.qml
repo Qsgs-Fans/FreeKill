@@ -62,7 +62,7 @@ W.PageBase {
       ListView {
         id: listView
         anchors.fill: parent
-        anchors.margins: 6
+        anchors.margins: 4
         clip: true
         spacing: 2
         model: ListModel { id: packages }
@@ -73,26 +73,35 @@ W.PageBase {
           required property int banCount
           required property int index
           width: listView.width
-          height: 66
-          radius: 16
+          height: 48
+          radius: 8
           readonly property bool active: listView.currentIndex === index
-          color: active ? Config.primaryContainerColor
-               : (pkgHover.hovered ? Qt.alpha(Config.surfaceTextColor, 0.05) : "transparent")
+          color: pkgHover.hovered && !active ? Qt.alpha(Config.surfaceTextColor, 0.05) : "transparent"
+
+          Rectangle {
+            visible: pkgItem.active
+            x: 0
+            anchors.verticalCenter: parent.verticalCenter
+            width: 3
+            height: 24
+            radius: 1.5
+            color: Config.primaryColor
+          }
 
           HoverHandler { id: pkgHover }
 
           RowLayout {
             anchors.fill: parent
-            anchors.leftMargin: 11
-            anchors.rightMargin: 9
-            spacing: 4
+            anchors.leftMargin: 7
+            anchors.rightMargin: 5
+            spacing: 3
 
             Text {
               Layout.fillWidth: true
               text: Lua.tr(pkgItem.name)
-              color: pkgItem.active ? Config.primaryContainerTextColor : Config.surfaceVarTextColor
+              color: pkgItem.active ? Config.primaryColor : Config.surfaceVarTextColor
               font.family: Config.fontBody
-              font.pixelSize: Config.uiFontSize(13)
+              font.pixelSize: Config.uiFontSize(15)
               font.weight: pkgItem.active ? Font.DemiBold : Font.Normal
               elide: Text.ElideRight
             }
@@ -102,7 +111,7 @@ W.PageBase {
               text: String(pkgItem.banCount)
               color: Config.errorColor
               font.family: Config.fontMono
-              font.pixelSize: 11
+              font.pixelSize: 12
               font.weight: Font.DemiBold
             }
           }

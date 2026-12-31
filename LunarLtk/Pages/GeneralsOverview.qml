@@ -74,13 +74,13 @@ W.PageBase {
       // Recent Updates Entry
       Item {
         Layout.fillWidth: true
-        Layout.preferredHeight: 76
+        Layout.preferredHeight: 52
         Layout.topMargin: 6
 
         Rectangle {
           anchors.fill: parent
-          anchors.leftMargin: 6
-          anchors.rightMargin: 6
+          anchors.leftMargin: 4
+          anchors.rightMargin: 4
           radius: 8
           color: root.recent ? Config.accentSoftColor
                : (recentHover.hovered ? Qt.alpha(Config.surfaceTextColor, 0.05) : "transparent")
@@ -90,20 +90,20 @@ W.PageBase {
             x: 0
             anchors.verticalCenter: parent.verticalCenter
             width: 3
-            height: 32
+            height: 24
             radius: 1.5
             color: Config.primaryColor
           }
 
           RowLayout {
             anchors.fill: parent
-            anchors.leftMargin: 10
-            anchors.rightMargin: 8
-            spacing: 5
+            anchors.leftMargin: 7
+            anchors.rightMargin: 5
+            spacing: 4
 
             W.UiIcon {
               name: "spark"
-              size: 13
+              size: 15
               iconColor: root.recent ? Config.primaryColor : Config.surfaceVarTextColor
             }
 
@@ -112,7 +112,7 @@ W.PageBase {
               text: "最近上新"
               color: root.recent ? Config.primaryColor : Config.surfaceVarTextColor
               font.family: Config.fontBody
-              font.pixelSize: Config.uiFontSize(13)
+              font.pixelSize: Config.uiFontSize(15)
               font.weight: root.recent ? Font.DemiBold : Font.Medium
               elide: Text.ElideRight
             }
@@ -161,13 +161,13 @@ W.PageBase {
           required property string name
           required property int index
           width: modList.width
-          height: 64
+          height: 48
           readonly property bool active: !root.recent && modList.currentIndex === index
 
           Rectangle {
             anchors.fill: parent
-            anchors.leftMargin: 6
-            anchors.rightMargin: 6
+            anchors.leftMargin: 4
+            anchors.rightMargin: 4
             radius: 8
             color: modHover.hovered && !modDel.active ? Qt.alpha(Config.surfaceTextColor, 0.05) : "transparent"
 
@@ -176,7 +176,7 @@ W.PageBase {
               x: 0
               anchors.verticalCenter: parent.verticalCenter
               width: 3
-              height: 32
+              height: 24
               radius: 1.5
               color: Config.primaryColor
             }
@@ -185,12 +185,12 @@ W.PageBase {
               anchors.verticalCenter: parent.verticalCenter
               anchors.left: parent.left
               anchors.right: parent.right
-              anchors.leftMargin: 10
-              anchors.rightMargin: 8
+              anchors.leftMargin: 7
+              anchors.rightMargin: 5
               text: Lua.tr(modDel.name)
               color: modDel.active ? Config.primaryColor : Config.surfaceVarTextColor
               font.family: Config.fontBody
-              font.pixelSize: Config.uiFontSize(13)
+              font.pixelSize: Config.uiFontSize(15)
               font.weight: modDel.active ? Font.DemiBold : Font.Normal
               elide: Text.ElideRight
             }
@@ -260,7 +260,7 @@ W.PageBase {
             required property string modelData
             required property int index
             width: pkgList.width
-            height: 34
+            height: 32
             radius: 8
             readonly property bool active: !root.hasActiveFilter && root.activeSearchKeyword === ""
                                            && pkgList.currentIndex === index
@@ -273,9 +273,9 @@ W.PageBase {
 
             RowLayout {
               anchors.fill: parent
-              anchors.leftMargin: 9
-              anchors.rightMargin: 7
-              spacing: 4
+              anchors.leftMargin: 6
+              anchors.rightMargin: 5
+              spacing: 3
 
               Text {
                 Layout.fillWidth: true
@@ -283,7 +283,7 @@ W.PageBase {
                 color: pkgDel.pkgBanned ? Config.surfaceFaintTextColor
                      : (pkgDel.active ? Config.primaryContainerTextColor : Config.surfaceVarTextColor)
                 font.family: Config.fontBody
-                font.pixelSize: Config.uiFontSize(13)
+                font.pixelSize: Config.uiFontSize(15)
                 font.weight: pkgDel.active ? Font.DemiBold : Font.Normal
                 font.strikeout: pkgDel.pkgBanned && Config.curScheme.banPkg[pkgDel.modelData]?.length === 0
                 elide: Text.ElideRight
@@ -346,7 +346,7 @@ W.PageBase {
             required property var modelData
             required property int index
             width: updates.width
-            height: 46
+            height: 44
             radius: 8
             readonly property bool active: ListView.isCurrentItem
             color: active ? Config.primaryContainerColor
@@ -356,10 +356,10 @@ W.PageBase {
 
             ColumnLayout {
               anchors.fill: parent
-              anchors.leftMargin: 9
-              anchors.rightMargin: 9
-              anchors.topMargin: 5
-              anchors.bottomMargin: 5
+              anchors.leftMargin: 6
+              anchors.rightMargin: 6
+              anchors.topMargin: 3
+              anchors.bottomMargin: 3
               spacing: 1
 
               Text {
@@ -374,7 +374,7 @@ W.PageBase {
                 text: updDel.modelData.label + " (" + updDel.modelData.names.length + ")"
                 color: updDel.active ? Config.primaryContainerTextColor : Config.surfaceTextColor
                 font.family: Config.fontBody
-                font.pixelSize: Config.uiFontSize(13)
+                font.pixelSize: Config.uiFontSize(15)
                 font.weight: Font.DemiBold
                 elide: Text.ElideRight
               }

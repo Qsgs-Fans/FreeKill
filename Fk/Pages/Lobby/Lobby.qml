@@ -24,6 +24,18 @@ W.PageBase {
   property bool filtering: false
   property bool unreadChat: false
   property bool moreManageMode: false
+  property bool barsHidden: false
+  property bool _bulletinLinkTapped: false
+  property double _lastBarToggleMs: 0
+  clip: true
+
+  function toggleBars() {
+    const now = Date.now();
+    if (now - _lastBarToggleMs < 120) return;
+    _lastBarToggleMs = now;
+    barsHidden = !barsHidden;
+    if (barsHidden && chatPanel.visible) chatPanel.close();
+  }
 
   readonly property Item wallpaperBlurSource: StackView.view ? (StackView.view.wallpaperLayer ?? null) : null
 
@@ -85,8 +97,15 @@ W.PageBase {
     anchors.left: parent.left
     anchors.right: parent.right
     anchors.top: parent.top
+    anchors.topMargin: root.barsHidden ? -height : 0
     height: Math.max(56, root.touchBarHeight)
     z: 10
+    enabled: !root.barsHidden
+    visible: y + height > 0.5
+
+    Behavior on anchors.topMargin {
+      NumberAnimation { duration: 240; easing.type: Easing.OutCubic }
+    }
 
     Item {
       anchors.fill: parent
@@ -98,7 +117,7 @@ W.PageBase {
         width: root.wallpaperBlurSource ? root.wallpaperBlurSource.width : lobbyTopBar.width
         height: root.wallpaperBlurSource ? root.wallpaperBlurSource.height : lobbyTopBar.height
         x: 0
-        y: 0
+        y: -lobbyTopBar.y
         sourceItem: root.wallpaperBlurSource
         live: true
       }
@@ -239,17 +258,40 @@ W.PageBase {
     }
   }
 
+  // 中间区域空白/非交互区点击热区：抽屉式隐藏/展开顶栏与底栏
+  Item {
+    id: lobbyMiddleBackdrop
+    anchors.left: parent.left
+    anchors.right: parent.right
+    anchors.top: lobbyTopBar.bottom
+    anchors.bottom: lobbyBottomBar.top
+    z: 0
+
+    TapHandler {
+      acceptedButtons: Qt.LeftButton | Qt.NoButton
+      gesturePolicy: TapHandler.ReleaseWithinBounds
+      onTapped: {
+        if (root._bulletinLinkTapped) {
+          root._bulletinLinkTapped = false;
+          return;
+        }
+        root.toggleBars();
+      }
+    }
+  }
+
   // ==================== Room Grid and Announcement ====================
   Item {
     id: lobbyMainArea
     anchors.left: parent.left
     anchors.right: parent.right
-    anchors.top: lobbyTopBar.bottom
-    anchors.bottom: lobbyBottomBar.top
+    anchors.top: parent.top
+    anchors.bottom: parent.bottom
     anchors.leftMargin: Math.round(parent.width * 0.03)
     anchors.rightMargin: 16
-    anchors.topMargin: 12
-    anchors.bottomMargin: 12
+    anchors.topMargin: lobbyTopBar.height + 12
+    anchors.bottomMargin: lobbyBottomBar.height + 12
+    z: 1
 
     GridView {
       id: roomList
@@ -267,6 +309,18 @@ W.PageBase {
       model: roomModel
       delegate: RoomDelegate { timer: opTimer; contentScale: roomList.cardScale }
       ScrollBar.vertical: W.CommonScrollBar {}
+
+      TapHandler {
+        acceptedButtons: Qt.LeftButton | Qt.NoButton
+        gesturePolicy: TapHandler.ReleaseWithinBounds
+        onTapped: (eventPoint) => {
+          const hit = roomList.itemAt(eventPoint.position.x + roomList.contentX,
+                                      eventPoint.position.y + roomList.contentY);
+          if (!hit) {
+            root.toggleBars();
+          }
+        }
+      }
 
       // Empty room list hint pill
       Rectangle {
@@ -371,6 +425,18 @@ W.PageBase {
           clip: true
           ScrollBar.vertical: W.CommonScrollBar {}
 
+          TapHandler {
+            acceptedButtons: Qt.LeftButton | Qt.NoButton
+            gesturePolicy: TapHandler.ReleaseWithinBounds
+            onTapped: {
+              if (root._bulletinLinkTapped) {
+                root._bulletinLinkTapped = false;
+                return;
+              }
+              root.toggleBars();
+            }
+          }
+
           ColumnLayout {
             id: bulletinCol
             width: bulletinFlick.width - 6
@@ -396,7 +462,10 @@ W.PageBase {
                 font.pixelSize: Config.uiFontSize(12)
                 lineHeight: 1.45
                 text: Config.serverMotd
-                onLinkActivated: link => Qt.openUrlExternally(link)
+                onLinkActivated: link => {
+                  root._bulletinLinkTapped = true;
+                  Qt.openUrlExternally(link);
+                }
               }
             }
 
@@ -410,7 +479,10 @@ W.PageBase {
               font.pixelSize: Config.uiFontSize(12)
               lineHeight: 1.5
               text: Lua.tr("Bulletin Info")
-              onLinkActivated: link => Qt.openUrlExternally(link)
+              onLinkActivated: link => {
+                root._bulletinLinkTapped = true;
+                Qt.openUrlExternally(link);
+              }
             }
           }
         }
@@ -515,8 +587,15 @@ W.PageBase {
     anchors.left: parent.left
     anchors.right: parent.right
     anchors.bottom: parent.bottom
+    anchors.bottomMargin: root.barsHidden ? -height : 0
     height: Math.max(54, root.touchBarHeight)
     z: 10
+    enabled: !root.barsHidden
+    visible: y < root.height - 0.5
+
+    Behavior on anchors.bottomMargin {
+      NumberAnimation { duration: 240; easing.type: Easing.OutCubic }
+    }
 
     Item {
       anchors.fill: parent

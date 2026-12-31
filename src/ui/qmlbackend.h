@@ -21,6 +21,9 @@ public:
   // File used by both Lua and Qml
   static Q_INVOKABLE void cd(const QString &path);
   static Q_INVOKABLE QStringList ls(const QString &dir = QStringLiteral(""));
+#if defined(Q_OS_ANDROID) && !defined(FK_SERVER_ONLY)
+  static Q_INVOKABLE QStringList resourcePackDirectories();
+#endif
   static Q_INVOKABLE QString pwd();
   static Q_INVOKABLE bool exists(const QString &file);
   static Q_INVOKABLE bool isDir(const QString &file);

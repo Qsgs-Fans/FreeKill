@@ -14,6 +14,7 @@ W.PageBase {
   Rectangle { anchors.fill: parent; z: -10; color: Config.panelColor }
 
   property var currentEnabled: []
+  property var missingPacks: []
   property var fullAvailableList: []
   property var fullEnabledList: []
 
@@ -49,7 +50,7 @@ W.PageBase {
   function disablePack(name) {
     const idx = fullEnabledList.indexOf(name);
     if (idx !== -1) fullEnabledList.splice(idx, 1);
-    if (fullAvailableList.indexOf(name) === -1)
+    if (!missingPacks.includes(name) && fullAvailableList.indexOf(name) === -1)
       fullAvailableList.unshift(name);
     applyFilter();
   }
@@ -95,18 +96,49 @@ W.PageBase {
 
   Component.onCompleted: loadPacks()
 
-  function loadPacks() {
-    availablePackModel.clear();
-    enabledPackModel.clear();
-    // 保留 file: 协议，让后端按 URL 解码中文和特殊字符。
-    const packRoot = Cpp.path + "/resource_pak/";
-    const allPacks = Backend.ls(packRoot).filter(dir => Fs.isDir(packRoot + encodeURIComponent(dir)));
-    currentEnabled = Array.from(Config.enabledResourcePacks || []);
-    let enabledSet = new Set(currentEnabled.filter(p => allPacks.indexOf(p) !== -1));
-    let available = allPacks.filter(p => !enabledSet.has(p));
-    fullEnabledList = currentEnabled.filter(p => allPacks.indexOf(p) !== -1);
-    fullAvailableList = available;
+  Connections {
+    target: Qt.application
+    enabled: ResourcePacks.android && root.visible
+    function onStateChanged() {
+      if (Qt.application.state === Qt.ApplicationActive && !ResourcePacks.importing)
+        root.loadPacks(true);
+    }
+  }
+
+  function loadPacks(keepChanges = false) {
+    const allPacks = ResourcePacks.scan();
+    const saved = keepChanges ? fullEnabledList : (Config.enabledResourcePacks || []);
+    const enabled = [];
+    for (let i = 0; i < saved.length; ++i) {
+      const name = String(saved[i]);
+      if (ResourcePacks.validName(name) && !enabled.includes(name)
+          && (ResourcePacks.android || allPacks.includes(name))) enabled.push(name);
+    }
+    // Android 暂时读不到目录时保留原顺序，避免一次保存清空已启用的包。
+    missingPacks = enabled.filter(name => !allPacks.includes(name));
+    if (!keepChanges) currentEnabled = enabled.slice();
+    fullEnabledList = enabled;
+    fullAvailableList = allPacks.filter(name => !enabled.includes(name));
     applyFilter();
+  }
+
+  FolderDialog {
+    id: packPicker
+    title: "选择已解压的资源包文件夹"
+    onAccepted: ResourcePacks.importFolder(selectedFolder)
+  }
+
+  Connections {
+    target: ResourcePacks
+    function onFinished(name, error) {
+      if (error) {
+        App.showToast(error);
+        return;
+      }
+      header.query = "";
+      root.loadPacks(true);
+      App.showToast("已导入 " + name);
+    }
   }
 
   MessageDialog {
@@ -138,6 +170,7 @@ W.PageBase {
 
       PackageHeader {
         id: header
+        Layout.preferredWidth: 1
         title: qsTr("Resource Package Manager")
         placeholder: qsTr("Search Resource Packs")
         onQueryChanged: root.applyFilter()
@@ -148,6 +181,12 @@ W.PageBase {
           else
             quitDialog.open();
         }
+      }
+      W.MButton {
+        visible: ResourcePacks.android
+        enabled: !ResourcePacks.importing
+        text: enabled ? "导入文件夹" : "导入中 " + ResourcePacks.copied
+        onClicked: packPicker.open()
       }
       W.MButton {
         variant: "ghost"
@@ -219,8 +258,14 @@ W.PageBase {
 
         Text {
           anchors.centerIn: parent
+          width: parent.width - 16
+          wrapMode: Text.Wrap
+          horizontalAlignment: Text.AlignHCenter
           visible: packList.count === 0
-          text: header.query.trim() ? "未找到匹配的资源包" : pane.activeList ? "尚未启用资源包" : "暂无可用资源包"
+          text: header.query.trim() ? "未找到匹配的资源包" : pane.activeList ? "尚未启用资源包"
+                : ResourcePacks.android && root.fullEnabledList.length === root.missingPacks.length
+                  ? "未读到资源包。请检查 files/resource_pak 下的解压目录，或直接导入文件夹。"
+                  : "暂无可用资源包"
           color: Config.surfaceFaintTextColor
           font.family: Config.fontBody
           font.pixelSize: Config.uiFontSize(13)
@@ -261,7 +306,7 @@ W.PageBase {
               Image {
                 id: icon
                 anchors.fill: parent
-                source: Cpp.path + "/resource_pak/" + encodeURIComponent(packRow.packName) + "/icon.png"
+                source: ResourcePacks.urlFor(packRow.packName) + "/icon.png"
                 fillMode: Image.PreserveAspectFit
                 asynchronous: true
               }
@@ -270,7 +315,7 @@ W.PageBase {
             Text {
               Layout.fillWidth: true
               Layout.minimumWidth: 0
-              text: packRow.packName
+              text: root.missingPacks.includes(packRow.packName) ? packRow.packName + "（未读到）" : packRow.packName
               textFormat: Text.PlainText
               color: Config.surfaceTextColor
               font.family: Config.fontBody

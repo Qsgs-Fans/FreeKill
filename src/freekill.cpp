@@ -374,8 +374,12 @@ int freekill_main(int argc, char *argv[]) {
   QString localeName = QJniObject::callStaticObjectMethod("org/notify/FreeKill/Helper", "GetLocaleCode", "()Ljava/lang/String;").toString();
 
   // 安卓：先切换到我们安装程序的那个外部存储目录去
-  QJniObject::callStaticMethod<void>("org/notify/FreeKill/Helper", "InitView", "()V");
-  QDir::setCurrent("/storage/emulated/0/Android/data/org.notify.FreeKill/files");
+  const QString filesDir = QJniObject::callStaticObjectMethod(
+      "org/notify/FreeKill/Helper", "InitView", "()Ljava/lang/String;").toString();
+  if (filesDir.isEmpty() || !QDir::setCurrent(filesDir)) {
+    qCritical() << "Cannot access Android app files directory";
+    return EXIT_FAILURE;
+  }
 
   // 切目录后重新设置log文件路径
   log_file.reset(new QFile("freekill.server.log"));

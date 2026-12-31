@@ -35,11 +35,11 @@ public class Helper {
     m_activity = activity;
   }
 
-  public static void InitView() {
+  public static String InitView() {
     Activity activity = m_activity;
 
-    // create app-specific dir on external storage
-    activity.getExternalFilesDir("");
+    // 使用当前 Android 用户的应用目录，不能假定始终在主用户的 /storage/emulated/0。
+    File files = activity.getExternalFilesDir(null);
 
     activity.runOnUiThread(new Runnable() {
       @Override
@@ -74,6 +74,27 @@ public class Helper {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
       }
     });
+    return files == null ? "" : files.getAbsolutePath();
+  }
+
+  // 直接读取应用的外部文件目录，保留文件名原文，不经 URL 或 Qt 文件过滤器。
+  public static String ListResourcePacks() {
+    File files = m_activity.getExternalFilesDir(null);
+    if (files == null) return "";
+    File root = new File(files, "resource_pak");
+    try {
+      if (!root.isDirectory() && !root.mkdirs() && !root.isDirectory()) return "";
+      File[] entries = root.listFiles();
+      if (entries == null) return "";
+      ArrayList<String> names = new ArrayList<>();
+      for (File entry : entries) {
+        if (entry.isDirectory() && !entry.isHidden()) names.add(entry.getName());
+      }
+      Collections.sort(names, String.CASE_INSENSITIVE_ORDER);
+      return new org.json.JSONArray(names).toString();
+    } catch (SecurityException e) {
+      return "";
+    }
   }
 
   public static String GetSerial() {
