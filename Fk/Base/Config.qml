@@ -28,17 +28,10 @@ QtObject {
   ]
   readonly property int defaultThemeIndex: 2 // 霁蓝。保留旧配置里的配色序号。
   property int themeIndex: defaultThemeIndex
-  property int fontSizeIndex: 1
-  readonly property real fontScale: [0.90, 1, 1.15][fontSizeIndex]
+  readonly property real fontScale: 1.30
 
   function uiFontSize(base) {
     return Math.max(12, Math.round(base * fontScale));
-  }
-
-  function setFontSize(index) {
-    if (!Number.isInteger(index) || index < 0 || index > 2 || index === fontSizeIndex) return;
-    fontSizeIndex = index;
-    saveConf();
   }
 
   property bool darkMode: false
@@ -176,8 +169,7 @@ QtObject {
     favoriteServers = conf.favoriteServers ?? [];
     themeIndex = Number.isInteger(conf.themeIndex) && conf.themeIndex >= 0 &&
         conf.themeIndex < themeColors.length ? conf.themeIndex : defaultThemeIndex;
-    fontSizeIndex = Number.isInteger(conf.fontSizeIndex) && conf.fontSizeIndex >= 0 &&
-        conf.fontSizeIndex <= 2 ? conf.fontSizeIndex : 1;
+    delete conf.fontSizeIndex;
     darkMode = conf.darkMode === true;
     lobbyBg = conf.lobbyBg ?? Cpp.path + "/image/background";
     roomBg = conf.roomBg ?? Cpp.path + "/image/gamebg";
@@ -248,7 +240,6 @@ QtObject {
     //conf.savedPassword = savedPassword;
     conf.favoriteServers = favoriteServers;
     conf.themeIndex = themeIndex;
-    conf.fontSizeIndex = fontSizeIndex;
     conf.darkMode = darkMode;
     conf.lobbyBg = lobbyBg;
     conf.roomBg = roomBg;
