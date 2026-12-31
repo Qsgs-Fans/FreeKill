@@ -39,17 +39,29 @@ end
 function ServerPlayer:reconnect()
   ServerPlayerBase.reconnect(self)
 
-  -- send fake skills
+  self:syncFakeSkills()
+
+  for _, skills in pairs(self.room.status_skills) do
+    for _, skill in ipairs(skills) do
+      self:doNotify("AddStatusSkill", { skill.name })
+    end
+  end
+end
+
+function ServerPlayer:syncFakeSkills()
   for _, s in ipairs(self._manually_fake_skills) do
     self:doNotify("AddSkill", { self.id, s.name, true })
     if table.contains(self.prelighted_skills, s) then
       self:doNotify("PrelightSkill", { s.name, true })
     end
   end
+end
 
-  for _, skills in ipairs(self.room.status_skills) do
-    for _, skill in ipairs(skills) do
-      self:doNotify("AddStatusSkill", { skill.name })
+function ServerPlayer:syncFakeSkillsTo(observer)
+  for _, s in ipairs(self._manually_fake_skills) do
+    observer:doNotify("AddSkill", cbor.encode { self.id, s.name, true })
+    if table.contains(self.prelighted_skills, s) then
+      observer:doNotify("PrelightSkill", cbor.encode { s.name, true })
     end
   end
 end
@@ -214,8 +226,10 @@ function ServerPlayer:gainAnExtraTurn(delay, skillName, phases, extra_data)
   end
 
 
-  local current = room.current
-  room:setCurrent(self)
+  local current
+  if room.logic:getCurrentEvent():findParent(GameEvent.Turn) then
+    current = room.current
+  end
 
   room:addTableMark(self, "_extra_turn_count", skillName)
 
@@ -230,7 +244,9 @@ function ServerPlayer:gainAnExtraTurn(delay, skillName, phases, extra_data)
     room:setPlayerMark(self, "_extra_turn_count", mark)
   end
 
-  room:setCurrent(current)
+  if current then
+    room:setCurrent(current)
+  end
 end
 
 --- 当前是否处于额外的回合。
@@ -389,11 +405,16 @@ end
 ---@return boolean @ 是否成功横置或重置
 function ServerPlayer:setChainState(chained, data)
   local room = self.room
+
   if data == nil then
     data = {
       who = self,
       reason = self.room.logic:getCurrentSkillName() or "game_rule",
     }
+  end
+
+  if (data.who.chained and chained) or (not data.who.chained and not chained) then
+    return false
   end
 
   room.logic:trigger(fk.BeforeChainStateChange, self, data)
@@ -501,7 +522,9 @@ end
 ---@param isPrelight? boolean
 function ServerPlayer:prelightSkill(skill, isPrelight)
   if type(skill) == "string" then skill = Fk.skills[skill] end
-  assert(skill:isInstanceOf(Skill))
+  if type(skill) ~= "table" or not skill:isInstanceOf(Skill) then return end
+  if not self:isFakeSkill(skill) then return end
+  isPrelight = not not isPrelight
 
   if not self._prelighted_skills[skill] and not self:hasSkill(skill) then
     self._prelighted_skills[skill] = true
@@ -511,9 +534,9 @@ function ServerPlayer:prelightSkill(skill, isPrelight)
 
   if isPrelight then
     -- self:addSkill(skill)
-    table.insert(self.prelighted_skills, skill)
+    table.insertIfNeed(self.prelighted_skills, skill)
     for _, s in ipairs(skill.related_skills) do
-      table.insert(self.prelighted_skills, s)
+      table.insertIfNeed(self.prelighted_skills, s)
     end
   else
     -- self:loseSkill(skill)
@@ -733,20 +756,6 @@ function ServerPlayer:getLastAlive(ignoreRemoved, num, ignoreRest)
   local alive_players = table.filter(self.room.players, function(p) return (not p.dead or (p.rest > 0 and ignoreRest)) and (ignoreRemoved or not p:isRemoved()) end)
   local index = #alive_players - num
   return self:getNextAlive(ignoreRemoved, index, ignoreRest)
-end
-
---- 是否为友方
----@param to ServerPlayer @ 待判断的角色
----@return boolean
-function ServerPlayer:isFriend(to)
-  return Fk.game_modes[self.room:getSettings('gameMode')]:friendEnemyJudge(self, to)
-end
-
---- 是否为敌方
----@param to ServerPlayer @ 待判断的角色
----@return boolean
-function ServerPlayer:isEnemy(to)
-  return not Fk.game_modes[self.room:getSettings('gameMode')]:friendEnemyJudge(self, to)
 end
 
 --- 获得队友

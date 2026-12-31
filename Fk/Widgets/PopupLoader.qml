@@ -1,9 +1,7 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import QtQuick.Controls
 import Fk
-
-// 你游的定制Popup 为了沟槽的缩放功能设计
-// 本体的宽高从realMainWin计算
 
 Popup {
   id: root
@@ -13,13 +11,24 @@ Popup {
   property alias sourceComponent: loader.sourceComponent
 
   clip: true
-  padding: 4 * Config.winScale
+  modal: true
+  padding: 0
+
+  Overlay.modal: Rectangle {
+    color: Config.scrimColor
+  }
 
   background: Rectangle {
-    color: Config.panelColor
-    radius: 5
-    border.color: Config.lineColor
+    color: Config.surfaceColor
+    radius: 16
+    border.color: Config.outlineVariantColor
     border.width: 1
+    MouseArea {
+      anchors.fill: parent
+      acceptedButtons: Qt.AllButtons
+      hoverEnabled: true
+      onWheel: wheel => wheel.accepted = true
+    }
   }
 
   Loader {
@@ -30,9 +39,7 @@ Popup {
     scale: Config.winScale
     clip: true
     onLoaded: {
-      if (item === null) {
-        return;
-      }
+      if (item === null) return;
       item.finish?.connect(() => {
         root.close();
       });
@@ -40,9 +47,7 @@ Popup {
   }
 
   onClosed: {
-    if (loader.item === null) {
-      return;
-    }
+    if (loader.item === null) return;
     loader.active = false;
     loader.active = true;
   }

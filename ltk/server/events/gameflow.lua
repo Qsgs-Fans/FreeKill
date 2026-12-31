@@ -109,10 +109,15 @@ function DrawInitial:main()
   }
 
   for _, player in ipairs(data.who) do
-    local draw_data = DrawInitialData:new{ num = 4 }
+    local n = 4
+    local change = Fk.game_modes[room:getSettings("gameMode")]:getAdjustedProperty(player)
+    if change.draw_init then
+      n = n + change.draw_init
+    end
+    local draw_data = DrawInitialData:new{ num = n }
     room.logic:trigger(fk.DrawInitialCards, player, draw_data)
     luck_data[player.id] = draw_data
-    luck_data[player.id].luckTime = room:getSettings('luckTime')
+    luck_data[player.id].luckTime = room:getSettings("luckTime")
     if player.id < 0 or data.disable_luck then -- Robot
       luck_data[player.id].luckTime = 0
     end
@@ -173,12 +178,11 @@ function Round:action()
 
     data.to = data.turn_table[1]
     room.logic:trigger(fk.EventTurnChanging, data.to, data, true)
-    room:setCurrent(data.to)
 
     if data.skipped then
       data.skipped = false
     else
-      GameEvent.Turn:create(TurnData:new(room.current, "game_rule")):exec()
+      GameEvent.Turn:create(TurnData:new(data.to, "game_rule")):exec()
     end
 
     room:actExtraTurn()
@@ -208,6 +212,9 @@ function Round:main()
 
   if roundCount == 1 then
     room:handleQuickStart()
+    if room:usesBPSurrenderClock() and not room:getBanner("2v2_surrender_clock") then
+      room:setBanner("2v2_surrender_clock", { offset = math.max(0, os.time() - room.start_time) })
+    end
     logic:trigger(fk.GameStart, room.current, data)
     room:actExtraTurn()
   end
@@ -221,7 +228,7 @@ function Round:main()
   room:actExtraTurn()
 
   if room:getSettings("WangzhanBattleRoyal") and
-    ((#room.players == 8 and roundCount > 3) or (#room.players > 5 and roundCount > 4)) then
+    ((#room.players == 8 and roundCount >= 3) or (#room.players > 5 and roundCount >= 4)) then
     room:addSkill("#WangzhanBattleRoyal")
     room:setBanner("@[:]WangzhanBattleRoyal", "WangzhanBattleRoyal")
   end
@@ -252,6 +259,9 @@ function Turn:prepare()
   if player.rest > 0 and player.rest < 999 then
     room:setPlayerRest(player, player.rest - 1)
     if player.rest == 0 and player.dead then
+      if room.current ~= player then
+        room:setCurrent(player)
+      end
       room:revivePlayer(player, true, "rest")
     else
       room:delay(50)
@@ -259,6 +269,10 @@ function Turn:prepare()
   end
 
   if player.dead then return true end
+
+  if room.current ~= player then
+    room:setCurrent(player)
+  end
 
   --room:sendLog{ type = "$AppendSeparator" }
 

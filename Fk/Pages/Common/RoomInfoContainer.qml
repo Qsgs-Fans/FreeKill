@@ -1,9 +1,11 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
 import Fk
-import Fk.Components.WaitingRoom
 import Fk.Widgets as W
 import LunarLtk
 
@@ -12,13 +14,18 @@ Item {
 
   property bool viewFalse: false
   property Item scrollBarParent: parent
+  property bool showScrollBar: true
   property var settings: []
-  property int columnCount: width >= 900 ? 3 : width >= 520 ? 2 : 1
-  property color switchBackgroundColor: "transparent"
+  property var deckPackages: []
+  property real contentScale: 1
+  property real itemHeightScale: contentScale
+  property int columnCount: width >= 860 ? 3 : (width >= 500 ? 2 : 1)
+  property color switchBackgroundColor: Config.footerSurfaceColor
   property color switchBorderColor: "transparent"
-  property int footerHeight: 52
+  property int footerHeight: Math.round(42 * itemHeightScale)
 
   signal generalPoolRequested()
+  signal cardPoolRequested()
 
   Component.onCompleted: setDataList()
 
@@ -28,26 +35,30 @@ Item {
     const key = prop.title;
     if (typeof value === "boolean") {
       const tr = Lua.hasTranslate("#" + key);
-      const trNega = Lua.hasTranslate("#!" + key);
+      const trNeg = Lua.hasTranslate("#!" + key);
       if (tr) {
-        return value ? [tr]: (trNega ? [trNega] : [Lua.tr(prop.title), Lua.tr(value)]);
+        return value ? [tr, ""] : (trNeg ? [trNeg, ""] : [Lua.tr(prop.title), Lua.tr(value)]);
       }
     }
-
     return [Lua.tr(prop.title), Lua.tr(value)];
   }
 
   function setDataList() {
     let _settings = [];
     const data = Lua.client.settings;
+    if (!data) {
+      settings = [];
+      deckPackages = [];
+      return;
+    }
     let cardpack = Ltk.getAllCardPack();
-    cardpack = cardpack.filter(p => !data.disabledPack.includes(p));
+    cardpack = cardpack.filter(p => !(data.disabledPack || []).includes(p));
     const gameMode = data.gameMode;
     const boardgameSettingsData = Lua.getUIDataOfSettings(gameMode, data, true);
     const gameSettingsData = Lua.getUIDataOfSettings(gameMode, data, false);
 
-    _settings.push([Lua.tr("GameMode"), Lua.tr(gameMode)]);
-    _settings.push([Lua.tr("ResponseTime"), Config.roomTimeout]);
+    _settings.push([Lua.tr("GameMode"), Lua.tr(gameMode), "text"]);
+    _settings.push([Lua.tr("ResponseTime"), (Config.roomTimeout + 1).toString(), "num"]);
     for (const group of boardgameSettingsData) {
       for (const prop of group['_children']) {
         _settings.push(getSettingKey(prop, "_game"));
@@ -58,128 +69,235 @@ Item {
         _settings.push(getSettingKey(prop, "_mode"));
       }
     }
-    // TODO：往下一堆实质都是ltk特化，其他桌游要定制呢？
-    if (Lua.ev(`Fk:getBoardGame('${gameMode}').name == 'lunarltk'`)) {
-      _settings.push([Lua.tr("General Pool"), "1"]);
-      _settings.push([Lua.tr('CardPackages'), cardpack.map(e => {
-        let ret = Lua.tr(e);
-        if (ret.search(/特殊牌|衍生牌/) === -1) {
-          ret = "<b>" + ret + "</b>";
-        }
-        return ret;
-      }).join('，')]);
+    const isLtkBoardgame = Lua.fn(`function(mode)
+      local bg = Fk:getBoardGame(mode)
+      return bg ~= nil and bg.name == "lunarltk"
+    end`)(gameMode);
+    if (isLtkBoardgame) {
+      _settings.push([Lua.tr("General Pool"), "1", "generals"]);
+      _settings.push([Lua.tr("Card Ban Info"), "1", "cards"]);
+      deckPackages = cardpack.map(e => Lua.tr(e));
+    } else {
+      deckPackages = [];
     }
     settings = _settings;
   }
 
   Flickable {
     id: infoContainer
-
-    ScrollBar.vertical: ScrollBar {
-      parent: root.scrollBarParent
-      anchors.top: infoContainer.top
-      anchors.right: infoContainer.right
-      anchors.rightMargin: -12
-      anchors.bottom: infoContainer.bottom
-      width: 8
-    }
-
     anchors.top: parent.top
     anchors.left: parent.left
     anchors.right: parent.right
-    anchors.bottom: filterBar.top
-    anchors.bottomMargin: 10
+    anchors.bottom: footerDivider.top
+    anchors.leftMargin: 16
+    anchors.rightMargin: 12
+    anchors.topMargin: 4
+    anchors.bottomMargin: 6
     flickableDirection: Flickable.VerticalFlick
-    contentHeight: roominfo.height
+    contentWidth: width - 4
+    contentHeight: contentCol.implicitHeight + 8
     clip: true
+    ScrollBar.vertical: W.CommonScrollBar { policy: root.showScrollBar ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
 
-    GridLayout {
-      id: roominfo
-      width: parent.width
-      columns: root.columnCount
-      columnSpacing: 28
-      rowSpacing: 8
+    ColumnLayout {
+      id: contentCol
+      width: infoContainer.width - 4
+      spacing: 0
 
-      Repeater {
-        model: root.settings
+      GridLayout {
+        id: roominfo
+        Layout.fillWidth: true
+        columns: root.columnCount
+        columnSpacing: 20
+        rowSpacing: 0
 
-        Item {
-          Layout.fillWidth: true
-          Layout.preferredWidth: (roominfo.width - roominfo.columnSpacing * (root.columnCount - 1)) / root.columnCount
-          Layout.columnSpan: wideRow ? root.columnCount : 1
-          Layout.preferredHeight: Math.max(30, keyText.height)
-          height: Math.max(30, keyText.height)
-          required property var modelData
-          property bool wideRow: {
-            const value = modelData[1];
-            return typeof value === "string" && value.length > 18;
-          }
-          visible: {
-            if (root.viewFalse) return true;
-            const value = modelData[1];
-            return value !== "false" && value !== "" && value !== "否";
-          }
+        Repeater {
+          model: root.settings
 
-          Text {
-            id: titleText
-            anchors.left: parent.left
-            anchors.right: keyText.left
-            anchors.rightMargin: 8
-            text: parent.modelData[0]
-            color: '#5e5e5e'
-            font.pixelSize: 14
-            elide: Text.ElideRight
-          }
+          Item {
+            id: kvRow
+            required property var modelData
+            readonly property string kind: modelData[2] || ""
+            readonly property bool cardPool: kind === "cards"
+            readonly property bool generalPool: kind === "generals"
+            readonly property bool pool: cardPool || generalPool
+            readonly property string rawVal: typeof modelData[1] === "string" ? modelData[1] : String(modelData[1] ?? "")
+            readonly property string displayVal: rawVal === "true" ? Lua.tr("True")
+                                               : (rawVal === "false" ? Lua.tr("False") : rawVal)
+            readonly property bool isNumeric: /^-?\d+(\.\d+)?$/.test(displayVal)
 
-          Text {
-            id: keyText
-            anchors.right: parent.right
-            width: parent.wideRow ? parent.width - titleText.implicitWidth - 10
-              : Math.max(parent.width * 0.45, parent.width - titleText.implicitWidth - 10)
-            horizontalAlignment: Text.AlignRight
-            visible: parent.modelData[0] !== Lua.tr("General Pool") // TODO：ltk特化，其他桌游呢？
-            text: {
-              const str = parent.modelData[1];
-              if (typeof str !== "string") return "";
-              if (str === "true") return Lua.tr("True");
-              if (str === "false") return Lua.tr("False");
-              return str;
+            visible: {
+              if (root.viewFalse) return true;
+              return rawVal !== "false" && rawVal !== "否";
             }
-            color: '#222222'
-            font.pixelSize: 14
-            wrapMode: Text.WordWrap
+
+            clip: true
+            Layout.fillWidth: true
+            Layout.preferredWidth: 1
+            Layout.minimumWidth: 0
+            Layout.preferredHeight: Math.max(Math.round(32 * root.itemHeightScale),
+                                             titleText.implicitHeight + Math.round(10 * root.itemHeightScale),
+                                             pool ? viewButton.implicitHeight + Math.round(8 * root.itemHeightScale)
+                                                  : valText.implicitHeight + Math.round(10 * root.itemHeightScale))
+
+            RowLayout {
+              anchors.fill: parent
+              spacing: 8
+
+              Text {
+                id: titleText
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                text: kvRow.modelData[0]
+                color: Config.surfaceVarTextColor
+                font.family: Config.fontBody
+                font.pixelSize: Math.round(13 * root.contentScale)
+                elide: Text.ElideRight
+              }
+
+              Text {
+                id: valText
+                visible: !kvRow.pool && kvRow.displayVal !== ""
+                Layout.minimumWidth: 0
+                Layout.maximumWidth: Math.max(0, kvRow.width * 0.56)
+                horizontalAlignment: Text.AlignRight
+                text: kvRow.displayVal
+                color: Config.surfaceTextColor
+                font.family: kvRow.isNumeric ? Config.fontMono : Config.fontBody
+                font.pixelSize: Math.round(13 * root.contentScale)
+                font.weight: Font.DemiBold
+                wrapMode: Text.WordWrap
+              }
+
+              W.MButton {
+                id: viewButton
+                visible: kvRow.pool
+                Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+                Layout.minimumWidth: 0
+                Layout.maximumWidth: Math.max(0, kvRow.width * 0.45)
+                Layout.preferredWidth: Math.min(implicitWidth, Math.max(0, kvRow.width * 0.45))
+                size: root.contentScale >= 1.5 ? "md" : "xs"
+                variant: "outline-gold"
+                text: "查看"
+                onClicked: kvRow.cardPool ? root.cardPoolRequested() : root.generalPoolRequested()
+              }
+            }
+
+            Rectangle {
+              anchors.left: parent.left
+              anchors.right: parent.right
+              anchors.bottom: parent.bottom
+              height: 1
+              color: Config.outlineVariantColor
+            }
           }
+        }
+      }
 
-          WButton {
-            visible: parent.modelData[0] === Lua.tr("General Pool") // TODO：ltk特化，其他桌游呢？
-            anchors.right: parent.right
-            height: 20
-            width: Math.min(140, parent.width)
-            text: Lua.tr("View General Pool")
-            textFont.pixelSize: 14
-            title.color: '#e1f5f3'
-            bg.radius: 10
-            bg.color: '#8eb1ab'
-            border.width: 0
+      // Deck packages tag cloud (.kv.stack)
+      ColumnLayout {
+        visible: root.deckPackages.length > 0
+        Layout.fillWidth: true
+        Layout.topMargin: 8
+        spacing: 6
 
-            onClicked: root.generalPoolRequested()
+        RowLayout {
+          Layout.fillWidth: true
+          Text {
+            text: Lua.tr("CardPackages")
+            color: Config.surfaceVarTextColor
+            font.family: Config.fontBody
+            font.pixelSize: Math.round(13 * root.contentScale)
+          }
+          Item { Layout.fillWidth: true }
+          Text {
+            text: root.deckPackages.length + " 个拓展包"
+            color: Config.surfaceFaintTextColor
+            font.family: Config.fontBody
+            font.pixelSize: Math.round(11 * root.contentScale)
+          }
+        }
+
+        Rectangle {
+          Layout.fillWidth: true
+          implicitHeight: deckFlow.implicitHeight + 14
+          radius: 10
+          color: Config.surface2Color
+
+          Flow {
+            id: deckFlow
+            x: 7
+            y: 7
+            width: parent.width - 14
+            spacing: Math.round(4 * root.contentScale)
+
+            Repeater {
+              model: root.deckPackages
+              delegate: Rectangle {
+                required property string modelData
+                height: Math.round(20 * root.itemHeightScale)
+                width: pkgTagTxt.implicitWidth + Math.round(12 * root.contentScale)
+                radius: Math.round(5 * root.contentScale)
+                color: Config.surfaceColor
+                border.width: 1
+                border.color: Config.outlineVariantColor
+
+                Text {
+                  id: pkgTagTxt
+                  anchors.centerIn: parent
+                  text: parent.modelData
+                  color: Config.surfaceVarTextColor
+                  font.family: Config.fontBody
+                  font.pixelSize: Math.round(11 * root.contentScale)
+                }
+              }
+            }
           }
         }
       }
     }
   }
 
-  W.SwitchRow {
+  Rectangle {
+    id: footerDivider
+    anchors.left: parent.left
+    anchors.right: parent.right
+    anchors.bottom: filterBar.top
+    height: 1
+    color: Config.outlineVariantColor
+  }
+
+  Rectangle {
     id: filterBar
     anchors.left: parent.left
     anchors.right: parent.right
     anchors.bottom: parent.bottom
-    rowHeight: root.footerHeight
-    backgroundColor: root.switchBackgroundColor
-    borderColor: root.switchBorderColor
-    title: Lua.tr("View False Settings")
+    height: root.footerHeight
+    color: root.switchBackgroundColor
 
-    checked: root.viewFalse
-    onCheckedChanged: root.viewFalse = checked;
+    RowLayout {
+      anchors.fill: parent
+      anchors.leftMargin: 16
+      anchors.rightMargin: 14
+      spacing: 8
+
+      Text {
+        Layout.fillWidth: true
+        text: "查看为「否」的项"
+        color: Config.surfaceVarTextColor
+        font.family: Config.fontBody
+        font.pixelSize: Math.round(12 * root.contentScale)
+        elide: Text.ElideRight
+      }
+
+      W.MSwitch {
+        checked: root.viewFalse
+        onToggled: root.viewFalse = checked
+      }
+    }
+
+    W.TapHandler {
+      onTapped: root.viewFalse = !root.viewFalse
+    }
   }
 }

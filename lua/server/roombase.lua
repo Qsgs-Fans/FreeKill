@@ -43,12 +43,40 @@ function ServerRoomBase:initialize(_room)
   self._rng = fk.rand(self._rand_seed)
   self._resume_fn = Util.TrueFunc
 
+  -- 区分内部事件回调与允许客户端 PushRequest 触发的回调
   self.callbacks = {}
+  self.client_callbacks = {}
   ------------------------
-  self:addCallback("reconnect", self.playerReconnect)
-  self:addCallback("observe", self.addObserver)
-  self:addCallback("leave", self.removeObserver)
-  self:addCallback("surrender", self.handleSurrender)
+  self:addCallback("reconnect", self.playerReconnect, false)
+  self:addCallback("observe", self.addObserver, false)
+  self:addCallback("observe_player", self.handleObservePlayer, true)
+  self:addCallback("leave", self.removeObserver, false)
+  self:addCallback("surrender", self.handleSurrender, true)
+  self:addCallback("surrender_negotiation", self.handleSurrenderNegotiation, true)
+  self:addCallback("reply_surrender_negotiation", self.handleSurrenderNegotiationReply, true)
+  self:addCallback("Chat", self.handleChat, false)
+end
+
+function ServerRoomBase:handleChat(id, reqlist)
+  local p = self:getPlayerById(id)
+  if not p then return end
+  local msg = reqlist[3]
+  if type(msg) ~= "string" then
+    local ok, decoded = pcall(cbor.decode, msg)
+    if ok and type(decoded) == "table" then
+      msg = decoded.msg
+    end
+  end
+  if type(msg) ~= "string" or msg == "" then return end
+  local filterFn = Fk.filterChatMessage or (ServerPlayerBase and ServerPlayerBase.filterChatMessage)
+  if not filterFn then return end
+  local filtered = filterFn(msg)
+  if not filtered then return end
+  self:doBroadcastNotify("Chat", {
+    type = 2,
+    sender = id,
+    msg = filtered,
+  })
 end
 
 ---@param check_fn? fun(reason: string): boolean?
@@ -58,9 +86,27 @@ function ServerRoomBase:yield(check_fn, ...)
   return coroutine.yield("__handleRequest", ...)
 end
 
----@param func fun(self, sender: integer, data)
-function ServerRoomBase:addCallback(command, func)
+local INTERNAL_ONLY_CALLBACKS = {
+  reconnect = true,
+  observe = true,
+  leave = true,
+  Chat = true,
+  newroom = true,
+  newtask = true,
+}
+
+---@param func fun(self, sender: integer, data)?
+---@param allowClient boolean?
+function ServerRoomBase:addCallback(command, func, allowClient)
   self.callbacks[command] = func
+  self.client_callbacks = self.client_callbacks or {}
+  -- 默认仅内部可用；仅当显式声明 allowClient == true 且非内部保留指令时才开放客户端调用
+  -- 重注册或撤销（func == nil / allowClient ~= true）时同步清理客户端分发表，不残留旧权限
+  if func ~= nil and allowClient == true and not INTERNAL_ONLY_CALLBACKS[command] then
+    self.client_callbacks[command] = func
+  else
+    self.client_callbacks[command] = nil
+  end
 end
 
 -- 供调度器使用的函数。能让房间开始运行/从挂起状态恢复。
@@ -130,7 +176,6 @@ function ServerRoomBase:checkNoHuman(chkOnly)
   return true
 end
 
-
 --- 正式在这个房间中开始游戏。
 ---
 --- 当这个函数返回之后，整个Room线程也宣告结束。
@@ -181,12 +226,19 @@ function ServerRoomBase:arrangeSeats(players)
   self:doBroadcastNotify("ArrangeSeats", player_circle)
 end
 
-
 --- 向多名玩家广播一条消息。
 ---@param command string @ 发出这条消息的消息类型
 ---@param jsonData any @ 消息的数据，一般是JSON字符串，也可以是普通字符串，取决于client怎么处理了
 ---@param players? ServerPlayerBase[] @ 要告知的玩家列表，默认为所有人
 function ServerRoomBase:doBroadcastNotify(command, jsonData, players)
+  if command == "Chat" and type(jsonData) == "table" and jsonData.msg then
+    local filterFn = Fk.filterChatMessage or (ServerPlayerBase and ServerPlayerBase.filterChatMessage)
+    if filterFn then
+      local filtered = filterFn(jsonData.msg)
+      if not filtered then return end
+      jsonData.msg = filtered
+    end
+  end
   players = players or self.players
   for _, p in ipairs(players) do
     p:doNotify(command, jsonData)
@@ -230,7 +282,7 @@ end
 ---@param timeout integer? @ focus的烧条时长
 function ServerRoomBase:notifyMoveFocus(players, command, timeout)
   if (players.class) then
-    players = {players}
+    players = { players }
   end
 
   local ids = {}
@@ -244,7 +296,6 @@ function ServerRoomBase:notifyMoveFocus(players, command, timeout)
     timeout
   })
 end
-
 
 --- 向战报中发送一条log。
 ---@param log LogMessage @ Log的实际内容
@@ -318,7 +369,7 @@ end
 ---@param skill string
 function ServerRoomBase:addFakeSkill(player, skill)
   player:addFakeSkill(skill)
-  local toget = {table.unpack(Fk.skill_skels[skill].effects)}
+  local toget = { table.unpack(Fk.skill_skels[skill].effects) }
   for _, s in ipairs(toget) do
     if s:isInstanceOf(TriggerSkill) then
       ---@cast s TriggerSkill
@@ -368,9 +419,9 @@ function ServerRoomBase:gameOver(winners)
 
   local winPlayers = table.map(winners:split("+"), function(id) return self:getPlayerById(tonumber(id)) end)
   if table.contains(
-    { "running", "normal" },
-    coroutine.status(self.main_co)
-  ) then
+        { "running", "normal" },
+        coroutine.status(self.main_co)
+      ) then
     self.logic:trigger(fk.GameFinished, nil, { players = winPlayers })
   end
 
@@ -397,15 +448,15 @@ function ServerRoomBase:gameOver(winners)
   end
   self:doBroadcastNotify("GameOver", winners)
   fk.qInfo(string.format("[GameOver] %d, %s, %s, in %ds", self.id, self:getSettings('gameMode'),
-  table.concat(winRoles, "+"),
-  os.time() - self.start_time))
+    table.concat(winRoles, "+"),
+    os.time() - self.start_time))
 
   self.room:gameOver()
 
   if table.contains(
-    { "running", "normal" },
-    coroutine.status(self.main_co)
-  ) then
+        { "running", "normal" },
+        coroutine.status(self.main_co)
+      ) then
     coroutine.yield("__handleRequest", "over")
   else
     coroutine.close(self.main_co)
@@ -433,7 +484,7 @@ function ServerRoomBase:tellRoomToObserver(player)
   fk.qInfo(string.format("[Observe] %d, %s, in %.3fms",
     self.id, player:getScreenName(), (os.getms() - start_time) / 1000))
 
-  table.insert(self.observers, {observee.id, player, player:getId()})
+  table.insert(self.observers, { observee.id, player, player:getId() })
 end
 
 function ServerRoomBase:addObserver(id)
@@ -454,6 +505,26 @@ function ServerRoomBase:addObserver(id)
   end
 end
 
+function ServerRoomBase:handleObservePlayer(id, data)
+  local target_id = tonumber(data[3])
+  local target = self:getPlayerById(target_id)
+  if not target then return end
+
+  local observer
+  for _, t in ipairs(self.observers) do
+    if t[3] == id then
+      t[1] = target.id
+      observer = t[2]
+      break
+    end
+  end
+  if not observer or observer:getState() == fk.Player_Robot then return end
+
+  if self:getSettings("enableObserverViewFakeSkills") and target.syncFakeSkillsTo then
+    target:syncFakeSkillsTo(observer)
+  end
+end
+
 function ServerRoomBase:removeObserver(id)
   for i, t in ipairs(self.observers) do
     local pid = t[3]
@@ -467,12 +538,20 @@ function ServerRoomBase:removeObserver(id)
 end
 
 function ServerRoomBase:handleSurrender(id, data)
--- request_handlers["surrender"] = function(room, id, reqlist)
+  -- request_handlers["surrender"] = function(room, id, reqlist)
   local player = self:getPlayerById(id)
   if not player then return end
 
+  local mode = Fk.game_modes[self:getSettings('gameMode')]
+  if self:usesBPSurrenderClock() then
+    if not self.start_time or (player.dead and player.rest <= 0) then return end
+    local elapsed = self:surrenderElapsed(os.time() - self.start_time)
+    if not elapsed then return end
+    local checks = mode:surrenderFunc(elapsed, player)
+    if #checks == 0 or table.find(checks, function(check) return not check.passed end) then return end
+  end
   player.surrendered = true
-  if Fk.game_modes[self:getSettings('gameMode')]:getWinner(player) == "" then
+  if mode:getWinner(player) == "" then
     player.surrendered = false
     return
   end
@@ -482,10 +561,136 @@ function ServerRoomBase:handleSurrender(id, data)
   ResumeRoom(self.id)
 end
 
+function ServerRoomBase:clearSurrenderNegotiation()
+  local negotiation = self:getTag("surrenderNegotiationing")
+  if negotiation then
+    for _, p in ipairs(negotiation.voters) do
+      p:doNotify("CloseSurrenderNegotiation", { negotiation.id })
+    end
+  end
+  self:removeTag("surrenderNegotiationing")
+end
+
+function ServerRoomBase:finishSurrenderNegotiation(negotiation)
+  local mode = Fk.game_modes[self:getSettings('gameMode')]
+  local surrendered = table.simpleClone(negotiation.surrendered)
+  for _, p in ipairs(surrendered) do
+    p.surrendered = true
+    self:broadcastProperty(p, "surrendered")
+  end
+
+  local winner = Pcall(mode.getWinner, mode, negotiation.initiator) --[[@as string]]
+  if winner ~= "" then
+    self:removeTag("surrenderNegotiationing")
+    self:doBroadcastNotify("CancelRequest", "")
+    if self.current_request then
+      self.hasSurrendered = true
+      ResumeRoom(self.id)
+    else
+      self:gameOver(winner)
+    end
+  else
+    for _, p in ipairs(surrendered) do
+      p.surrendered = false
+      self:broadcastProperty(p, "surrendered")
+    end
+    self:clearSurrenderNegotiation()
+  end
+end
+
+local function updateSurrenderNegotiationAutoAgreed(negotiation)
+  for _, p in ipairs(negotiation.surrendered) do
+    local state = p.serverplayer:getState()
+    if state == fk.Player_Run or state == fk.Player_Robot then
+      negotiation.agreed[p.id] = true
+    end
+  end
+end
+
+function ServerRoomBase:handleSurrenderNegotiation(id, data) -- FIXME: 非ltk怎么办
+  local player = self:getPlayerById(id)
+  if not player or (player.dead and player.rest <= 0) then return end
+  if self:getTag("surrenderNegotiationing") then return end
+
+  local mode = Fk.game_modes[self:getSettings('gameMode')]
+  if not self.start_time then return end
+  local elapsed = self:surrenderElapsed(os.time() - self.start_time)
+  if not elapsed then return end
+  local checks = mode:surrenderNegotiationFunc(elapsed, player)
+  if #checks == 0 or table.find(checks, function(check) return not check.passed end) then
+    return
+  end
+  self:setPlayerMark(player, "_surrender_negotiation_count",
+    (player:getMark("_surrender_negotiation_count") or 0) + 1)
+  self:doBroadcastNotify("ShowToast", Fk:translate("A Player is Starting a Surrender Negotiation"))
+
+  local surrendered = table.connect({ player }, player:getFriends(false, false))
+  surrendered = table.filter(surrendered, function(p)
+    return not (p.dead and p.rest <= 0)
+  end)
+  local agreed = { [player.id] = true }
+  local voters = {}
+  for _, p in ipairs(surrendered) do
+    local state = p.serverplayer:getState()
+    if p ~= player then
+      if state == fk.Player_Run or state == fk.Player_Robot then
+        agreed[p.id] = true
+      else
+        table.insert(voters, p)
+      end
+    end
+  end
+
+  local negotiation = {
+    id = tostring(os.getms()) .. ":" .. tostring(player.id),
+    initiator = player,
+    surrendered = surrendered,
+    voters = voters,
+    agreed = agreed,
+  }
+  updateSurrenderNegotiationAutoAgreed(negotiation)
+  if table.every(negotiation.surrendered, function(p) return negotiation.agreed[p.id] end) then
+    self:finishSurrenderNegotiation(negotiation)
+    return
+  end
+
+  self:setTag("surrenderNegotiationing", negotiation)
+
+  for _, p in ipairs(voters) do
+    p:doNotify("AskForSurrenderNegotiation", {
+      negotiation.id,
+      player.id,
+      player._splayer:getScreenName(),
+    })
+  end
+end
+
+function ServerRoomBase:handleSurrenderNegotiationReply(id, data)
+  local player = self:getPlayerById(id)
+  local negotiation = self:getTag("surrenderNegotiationing")
+  if not player or not negotiation then return end
+
+  local negotiationId = data[3]
+  local accepted = data[4] == "true"
+  if negotiationId ~= negotiation.id or not table.contains(negotiation.voters, player) then return end
+
+  if not accepted then
+    self:doBroadcastNotify("ShowToast", Fk:translate("A Player Rejects Surrender Negotiation"))
+    self:clearSurrenderNegotiation()
+    return
+  end
+
+  negotiation.agreed[player.id] = true
+  updateSurrenderNegotiationAutoAgreed(negotiation)
+  if table.every(negotiation.surrendered, function(p) return negotiation.agreed[p.id] end) then
+    self:finishSurrenderNegotiation(negotiation)
+  end
+end
+
 --- 将房间中某个tag设为特定值。
---- 
+---
 --- 注意：客户端无法获取room tag，请改用```setBanner```
---- 
+---
 --- 当想在服务端搞点全局变量时，不要自己设置全局变量或者上值，而应该使用room的tag。
 ---@param tag_name string @ tag名字
 ---@param value any @ 值
@@ -506,11 +711,11 @@ function ServerRoomBase:removeTag(tag_name)
 end
 
 --- 将一名玩家的某种标记设置为某值，并通知所有客户端更新。
---- 
+---
 --- 值可以是数字、字符串、表、键值表等。注意键值表做值时键值表的键不能是数字。
---- 
+---
 --- 通用的mark名称及后缀参见`mark_enum.lua`。
---- 
+---
 -- mark name and UI:
 --
 -- ```xxx```: invisible mark
@@ -537,7 +742,7 @@ function ServerRoomBase:setPlayerMark(player, mark, value)
 end
 
 --- 将一名玩家的```mark```标记增加```count```个，并通知所有客户端更新。
---- 
+---
 --- tableMark有封装方法```addTableMark```和```addTableMarkIfNeed```
 ---@param player Base.Player @ 加标记的玩家
 ---@param mark string @ 标记名称
@@ -550,7 +755,7 @@ function ServerRoomBase:addPlayerMark(player, mark, count)
 end
 
 --- 将一名玩家的```mark```标记减少```count```个，并通知所有客户端更新。
---- 
+---
 --- tableMark有封装方法```removeTableMark```
 ---@param player Base.Player @ 减标记的玩家
 ---@param mark string @ 标记名称
@@ -563,7 +768,7 @@ function ServerRoomBase:removePlayerMark(player, mark, count)
 end
 
 --- 设置房间banner，显示于左上角，用于模式介绍、仁区等
---- 
+---
 --- 房间版mark
 ---@param name string @ banner的名称
 ---@param value any
@@ -615,7 +820,7 @@ function ServerRoomBase:tableRandomPick(t, n)
   local n0 = n
   n = n or 1
   if #t == 0 then return n0 ~= nil and {} or nil end
-  local tmp = {table.unpack(t)}
+  local tmp = { table.unpack(t) }
   local ret = {}
   while n > 0 and #tmp > 0 do
     local i = self:random(1, #tmp)
@@ -628,6 +833,8 @@ end
 function ServerRoomBase:serialize(player)
   local klass = self.class.super --[[@as Base.RoomBase]]
   local o = klass.serialize(self)
+  -- 同步对局时长，避免双端时钟差异
+  o.played_time = self.start_time and math.max(0, os.time() - self.start_time) or 0
   if player then
     o.you = player.id
   end
@@ -703,7 +910,8 @@ end
 function ServerRoomBase:saveGlobalState(key, data)
   if not self.room then return nil end
   if type(self.room.saveGlobalState) ~= "function" then
-    fk.qWarning("self._splayer.saveGlobalState doesn't exist, Please ensure that the server version is freekill-asio 0.0.6+")
+    fk.qWarning(
+    "self._splayer.saveGlobalState doesn't exist, Please ensure that the server version is freekill-asio 0.0.6+")
     return nil
   end
   local ok, jsonData = pcall(json.encode, data)
@@ -723,7 +931,8 @@ end
 function ServerRoomBase:getGlobalSaveState(key)
   if not self.room then return {} end
   if type(self.room.getGlobalSaveState) ~= "function" then
-    fk.qWarning("self._splayer.getGlobalSaveState doesn't exist, Please ensure that the server version is freekill-asio 0.0.6+")
+    fk.qWarning(
+    "self._splayer.getGlobalSaveState doesn't exist, Please ensure that the server version is freekill-asio 0.0.6+")
     return {}
   end
   local data = self.room:getGlobalSaveState(key)
@@ -741,6 +950,5 @@ function ServerRoomBase:getGlobalSaveState(key)
     return {}
   end
 end
-
 
 return ServerRoomBase

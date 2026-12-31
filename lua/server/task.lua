@@ -16,28 +16,67 @@ function Task:initialize(cServer, cTask)
 
   self.id = cTask:getId()
   self.type = cTask:getTaskType()
-  local ok, data = pcall(cbor.decode, cTask:getData())
-  if ok then
-    self.data = data
+  local rawData = cTask:getData()
+  if type(rawData) ~= "string" or #rawData == 0 then
+    self._init_error = "invalid_data"
+    fk.qWarning("invalid task data on task initialization for task " .. tostring(self.id))
   else
-    fk.qWarning("cbor decode error on task initialization: " .. cTask:getData())
+    local ok, data = pcall(cbor.decode, rawData)
+    if ok then
+      self.data = data
+    else
+      self._init_error = "cbor_decode_failed"
+      fk.qWarning("cbor decode error on task initialization for task " .. tostring(self.id))
+    end
   end
   local p = cTask:getPlayer()
   if p then
     self.player = TaskPlayer:new(p, self)
   end
+
+  -- 任务来源与玩家当前是否在线分开判断：
+  -- 仅当 isInternal() 明确返回布尔 true 且 getUserConnId() 为数值 0 时按内部任务处理；
+  -- 缺字段、无访问方法或仅 connId == 0 一律坚持客户端授权校验。
+  local isExplicitInternal = false
+  if type(cTask.isInternal) == "function" and type(cTask.getUserConnId) == "function" then
+    local internalFlag = cTask:isInternal()
+    local connId = cTask:getUserConnId()
+    isExplicitInternal = (internalFlag == true and type(connId) == "number" and connId == 0)
+  end
+  self.is_client_task = not isExplicitInternal
 end
 
 -- 和Room:resume如出一辙 反正是管理协程
 function Task:resume(reason)
+  if reason == "abort" then
+    if self.co then
+      pcall(coroutine.close, self.co)
+      self.co = nil
+    end
+    return true
+  end
+
+  if self._init_error then
+    fk.qWarning(string.format("Task '%s' stopped due to initialization error: %s",
+      tostring(self.type), tostring(self._init_error)))
+    return true
+  end
+
   if not self.co then
     local def = Fk:getTaskDef(self.type)
     local handler
-    if def then
+    local isClientTask = (self.is_client_task ~= false)
+    -- 客户端任务：发起玩家离线或未显式声明 allow_client == true 时一律终止执行，由调度器释放引用
+    if isClientTask and not self.player then
+      fk.qWarning(string.format("Client task '%s' stopped because initiating player is offline.", tostring(self.type)))
+      return true
+    end
+    if def and type(def.handler) == "function" and (not isClientTask or def.allow_client == true) then
       handler = def.handler
     else
-      fk.qWarning(string.format("Task of type '%s' not found, won't do anything!", self.type))
-      handler = Util.DummyFunc
+      fk.qWarning(string.format("Task of type '%s' not found or not allowed (client=%s), won't do anything!",
+        tostring(self.type), tostring(isClientTask)))
+      return true
     end
     self.co = coroutine.create(function()
       handler(self)
@@ -45,10 +84,6 @@ function Task:resume(reason)
   end
 
   local main_co = self.co
-
-  if reason == "abort" then
-    goto FIN
-  end
 
   do
     local ret, err_msg, rest_time = coroutine.resume(main_co, reason)

@@ -7,8 +7,6 @@ Fk:loadTranslationTable{
   [":damage_maker"] = "出牌阶段，你可以进行一次伤害制造器。",
   ["#damage_maker"] = "制伤：选择一名小白鼠，可选另一名角色做伤害来源（默认谋徐盛）",
   ["#revive-ask"] = "复活一名角色！",
-  ["damage_maker_tip_1"] = "目标",
-  ["damage_maker_tip_2"] = "来源",
   ["#damage_maker_choose_number"] = "%arg：选择数值",
 
   ["$damage_maker"] = "区区数百魏军，看我一击灭之！",
@@ -89,7 +87,7 @@ damage_maker:addEffect("active", {
     elseif choice == "lose_max_hp" then
       room:changeMaxHp(victim, -number)
     elseif choice == "lose_hp" then
-      room:loseHp(victim, number, damage_maker.name)
+      room:loseHp(victim, number, damage_maker.name, from)
     elseif choice == "shield" then
       room:changeShield(victim, number)
     elseif choice == "rest" then
@@ -106,7 +104,11 @@ damage_maker:addEffect("active", {
     elseif choice == "revive" then
       local tos = table.map(table.filter(room.players, function(p) return p.dead end), function(p) return "seat#" .. tostring(p.seat) end)
       if #tos > 0 then
-        local targets = room:askToChoice(from, {choices = tos, skill_name = damage_maker.name, prompt = "#revive-ask"})
+        local targets = room:askToChoice(from, {
+          choices = tos,
+          skill_name = damage_maker.name,
+          prompt = "#revive-ask",
+        })
         if targets then
           local to = tonumber(string.sub(targets, 6))
           for _, p in ipairs(room.players) do
@@ -138,9 +140,9 @@ damage_maker:addEffect("active", {
   target_tip = function(self, _, to_select, selected, _, _, selectable, _)
     if not selectable then return end
     if #selected == 0 or (#selected > 0 and selected[1] == to_select) then
-      return "damage_maker_tip_1"
+      return "use_to"
     else
-      return "damage_maker_tip_2"
+      return "use_from"
     end
   end,
 })

@@ -27,6 +27,14 @@ MarkEnum.BypassDistancesLimit = "BypassDistancesLimit"
 MarkEnum.BypassTimesLimitTo = "BypassTimesLimitTo"
 ---对其使用牌无距离限制
 MarkEnum.BypassDistancesLimitTo = "BypassDistancesLimitTo"
+
+---使用杀次数上限
+MarkEnum.SlashResidue = "SlashResidue"
+---使用杀无次数限制
+MarkEnum.SlashBypassTimes = "SlashBypassTimes"
+---使用杀无距离限制
+MarkEnum.SlashBypassDistances = "SlashBypassDistances"
+
 ---非锁定技失效
 MarkEnum.UncompulsoryInvalidity = "UncompulsoryInvalidity"
 ---失效技能键值表，键为失效技能，值为控制技能表（用``Room:invalidateSkill``和``Room:validateSkill``控制）
@@ -68,8 +76,7 @@ MarkEnum.TempMarkSuffix = { "-phase", "-turn", "-round", "-noclear" }
 ---inarea：离开标记值指定的特定区域后
 ---
 ---public：对所有玩家公开
-MarkEnum.CardTempMarkSuffix = { "-phase", "-turn", "-round",
-                                "-inhand", "-inarea", "-public" }
+MarkEnum.CardTempMarkSuffix = { "-phase", "-turn", "-round", "-inhand", "-inarea", "-public" }
 
 ---销毁
 
@@ -78,6 +85,9 @@ MarkEnum.DestructIntoDiscard = "__destr_discard"
 
 -- 离开自己的装备区销毁 例新服刘晔
 MarkEnum.DestructOutMyEquip = "__destr_my_equip"
+
+-- 离开自己的手牌或装备区销毁
+MarkEnum.DestructOutMyArea = "__destr_my_area"
 
 -- 进入非装备区销毁(可在装备区/处理区移动) 例OL冯方女
 MarkEnum.DestructOutEquip = "__destr_equip"

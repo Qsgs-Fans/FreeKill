@@ -73,19 +73,38 @@ function ClientPlayer:sendDataToUI()
     end
   end
 
+  local skills = {}
   for _, skill in ipairs(self.player_skills) do
     if skill.visible then
+      table.insert(skills, skill.name)
       c:notifyUI("AddSkill", { id, skill.name })
+    end
+  end
+  local show_fake_skills = not c.observing or c.replaying or c:getSettings("enableObserverViewFakeSkills")
+  if show_fake_skills then
+    for _, skill in ipairs(rawget(self, "_manually_fake_skills") or self._fake_skills or Util.DummyTable) do
+      if skill.visible then
+        c:notifyUI("AddSkill", { id, skill.name, true })
+      end
+    end
+    for _, skill in ipairs(self.prelighted_skills or Util.DummyTable) do
+      if skill.visible and self:isFakeSkill(skill) then
+        c:notifyUI("PrelightSkill", { skill.name, true })
+      end
     end
   end
 
   for k, v in pairs(self.skillUsedHistory) do
     if v[4] > 0 then
+      table.removeOne(skills, k)
       c:setSkillUseHistory({ id, k, v[1], 1 })
       c:setSkillUseHistory({ id, k, v[2], 2 })
       c:setSkillUseHistory({ id, k, v[3], 3 })
       c:setSkillUseHistory({ id, k, v[4], 4 })
     end
+  end
+  for _, skill_name in ipairs(skills) do
+    c:updateLimitSkill(id, Fk.skills[skill_name])
   end
 end
 

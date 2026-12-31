@@ -8,6 +8,7 @@
 ---@field public skipDrop? boolean @ 是否不进入弃牌堆
 ---@field public customFrom? ServerPlayer @ 新响应者
 ---@field public attachedSkillAndUser? { user: integer, skillName: string, muteCard: boolean } @ 附加技能、使用者与卡牌静音，用于转化技
+---@field public nullified? boolean @ 打出无效
 
 --- 打出牌的数据
 ---@class RespondCardData: RespondCardDataSpec, TriggerData
@@ -17,10 +18,16 @@ RespondCardData = TriggerData:subclass("RespondCardData")
 ---@field data RespondCardData
 local RespondCardEvent = TriggerEvent:subclass("RespondCardEvent")
 
+--- 打出牌前
 ---@class fk.PreCardRespond: RespondCardEvent
 fk.PreCardRespond = RespondCardEvent:subclass("fk.PreCardRespond")
+--- 声明打出牌后
+---@class fk.CardResponding: RespondCardEvent
+fk.AfterCardRespondDeclared = RespondCardEvent:subclass("fk.AfterCardRespondDeclared")
+--- 打出牌时（规则集“牌被打出时”）
 ---@class fk.CardResponding: RespondCardEvent
 fk.CardResponding = RespondCardEvent:subclass("fk.CardResponding")
+--- 打出结算结束后
 ---@class fk.CardRespondFinished: RespondCardEvent
 fk.CardRespondFinished = RespondCardEvent:subclass("fk.CardRespondFinished")
 
@@ -48,6 +55,7 @@ fk.CardRespondFinished = RespondCardEvent:subclass("fk.CardRespondFinished")
 ---@field public additionalEffectToPlayer? table<ServerPlayer, integer> @ 对某人的额外生效次数
 ---@field public noIndicate? boolean @ 隐藏指示线
 ---@field public attachedSkillAndUser? { user: integer, skillName: string, muteCard: boolean } @ 附加技能、使用者与卡牌静音，用于转化技
+---@field public nullified? boolean @ 使用无效
 
 --- 使用牌的数据
 ---@class UseCardData: UseCardDataSpec, TriggerData
@@ -85,6 +93,69 @@ function UseCardData:removeAllTargets()
   self.subTos = {}
 end
 
+--- 令使用牌无效
+---@param target? ServerPlayer|ServerPlayer[] @ 无效目标（表），不填则此牌完全无效并打断使用事件
+function UseCardData:setNullified(target)
+  if target then
+    if (not target[1]) and target.class then target = { target } end
+    self.nullifiedTargets = self.nullifiedTargets or {}
+    table.insertTableIfNeed(self.nullifiedTargets, target)
+    RoomInstance:sendLog{
+      type = "#TargetNullified",
+      from = self.from.id,
+      to = table.map(target, Util.IdMapper),
+      arg = self.card,
+    }
+  else
+    self.nullified = true
+    RoomInstance:sendLog{
+      type = "#UseCardNullified",
+      from = self.from.id,
+      arg = self.card,
+    }
+  end
+end
+
+--- 令打出牌无效
+function RespondCardData:setNullified()
+  self.nullified = true
+  RoomInstance:sendLog{
+    type = "#RespondCardNullified",
+    from = self.from.id,
+    arg = self.card,
+  }
+end
+
+--- 令角色不可响应此牌
+---@param target? ServerPlayer|ServerPlayer[] 不可响应此牌的角色（表），不填则所有角色不可响应
+function UseCardData:setDisresponsive(target)
+  target = target or Fk:currentRoom().players
+  if (not target[1]) and target.class then target = { target } end
+  if #target == 0 then return end
+  self.disresponsiveList = self.disresponsiveList or {}
+  table.insertTableIfNeed(self.disresponsiveList, target)
+end
+
+--- （无实际效果）
+---@param target? ServerPlayer|ServerPlayer[] 不可响应此牌的角色（表），不填则所有角色不可响应
+function RespondCardData:setDisresponsive(target)
+end
+
+--- 令角色不可抵消此牌
+---@param target? ServerPlayer|ServerPlayer[] 不可抵消此牌的角色（表），不填则所有角色不可抵消
+function UseCardData:setUnoffsetable(target)
+  target = target or Fk:currentRoom().players
+  if (not target[1]) and target.class then target = { target } end
+  if #target == 0 then return end
+  self.unoffsetableList = self.unoffsetableList or {}
+  table.insertTableIfNeed(self.unoffsetableList, target)
+end
+
+--- （无实际效果）
+---@param target? ServerPlayer|ServerPlayer[] 不可响应此牌的角色（表），不填则所有角色不可响应
+function RespondCardData:setUnoffsetable(target)
+end
+
 ---@return ServerPlayer[]
 function UseCardData:getAllTargets()
   return table.simpleClone(self.tos)
@@ -118,9 +189,9 @@ function UseCardData:getExtraTargets(extra_data)
   return tos
 end
 
--- 将角色添加至目标列表（若不指定副目标则继承首个目标的副目标）
+-- 将角色添加至目标列表
 ---@param player ServerPlayer | ServerPlayer[] @ 添加的目标
----@param sub? ServerPlayer | ServerPlayer[] @ 副目标，留空则继承首个目标的副目标
+---@param sub? ServerPlayer | ServerPlayer[] @ 副目标，不填则继承首个目标的副目标
 function UseCardData:addTarget(player, sub)
   if (not player[1]) and player.class then player = { player } end
   if #player == 0 then return end
@@ -588,28 +659,28 @@ function AimData:isNullified()
   return self.nullified or (self.to and table.contains((self.use.nullifiedTargets or Util.DummyTable), self.to))
 end
 
---- 令一名角色不可响应此牌
----@param target? ServerPlayer|ServerPlayer[]
+--- 令角色不可响应此牌
+---@param target? ServerPlayer|ServerPlayer[] 不可响应此牌的角色（表），不填则所有角色不可响应
 function AimData:setDisresponsive(target)
-  target = target or { self.to }
+  target = target or Fk:currentRoom().players
   if (not target[1]) and target.class then target = { target } end
   if #target == 0 then return end
   self.use.disresponsiveList = self.use.disresponsiveList or {}
   table.insertTableIfNeed(self.use.disresponsiveList, target)
 end
 
---- 令一名角色不可抵消此牌
----@param target? ServerPlayer|ServerPlayer[]
+--- 令角色不可抵消此牌
+---@param target? ServerPlayer|ServerPlayer[] 不可抵消此牌的角色（表），不填则所有角色不可抵消
 function AimData:setUnoffsetable(target)
-  target = target or { self.to }
+  target = target or Fk:currentRoom().players
   if (not target[1]) and target.class then target = { target } end
   if #target == 0 then return end
   self.use.unoffsetableList = self.use.unoffsetableList or {}
   table.insertTableIfNeed(self.use.unoffsetableList, target)
 end
 
---- 令此牌对一名角色无效
----@param target? ServerPlayer|ServerPlayer[]
+--- 令使用牌无效
+---@param target? ServerPlayer|ServerPlayer[] @ 无效目标（表），不填则仅对当前目标无效
 function AimData:setNullified(target)
   target = target or { self.to }
   if (not target[1]) and target.class then target = { target } end
@@ -756,10 +827,10 @@ function CardEffectData:isNullified()
   return self.nullified or (self.to and self.use ~= nil and table.contains((self.use.nullifiedTargets or Util.DummyTable), self.to))
 end
 
---- 令一名角色不可响应此牌
----@param target? ServerPlayer|ServerPlayer[]
+--- 令角色不可响应此牌
+---@param target? ServerPlayer|ServerPlayer[] 不可响应此牌的角色（表），不填则所有角色不可响应
 function CardEffectData:setDisresponsive(target)
-  target = target or { self.to }
+  target = target or Fk:currentRoom().players
   if (not target[1]) and target.class then target = { target } end
   if #target == 0 then return end
   if self.use ~= nil then
@@ -771,10 +842,10 @@ function CardEffectData:setDisresponsive(target)
   end
 end
 
---- 令一名角色不可抵消此牌
----@param target? ServerPlayer|ServerPlayer[]
+--- 令角色不可抵消此牌
+---@param target? ServerPlayer|ServerPlayer[] 不可抵消此牌的角色（表），不填则所有角色不可抵消
 function CardEffectData:setUnoffsetable(target)
-  target = target or { self.to }
+  target = target or Fk:currentRoom().players
   if (not target[1]) and target.class then target = { target } end
   if #target == 0 then return end
   if self.use ~= nil then
@@ -786,8 +857,8 @@ function CardEffectData:setUnoffsetable(target)
   end
 end
 
---- 令此牌对一名角色无效
----@param target? ServerPlayer|ServerPlayer[] @ 无效目标，不填则为当前目标
+--- 令使用牌无效
+---@param target? ServerPlayer|ServerPlayer[] 无效目标（表），不填则仅对当前目标无效
 function CardEffectData:setNullified(target)
   target = target or { self.to }
   if (not target[1]) and target.class then target = { target } end

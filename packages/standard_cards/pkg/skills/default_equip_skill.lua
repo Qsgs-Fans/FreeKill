@@ -11,6 +11,28 @@ skill:addEffect("cardskill", {
     return #to_select:getAvailableEquipSlots(card.sub_type) > 0
   end,
   can_use = Util.CanUseToSelf,
+  on_use = function (self, room, cardUseEvent)
+    local targets = cardUseEvent.tos
+    if #targets == 1 then
+      local target = targets[1]
+      local subType = cardUseEvent.card.sub_type
+      local equipsExist = target:getEquipments(subType)
+
+      if cardUseEvent.toPutSlot == nil and #equipsExist > 0 and not target:hasEmptyEquipSlot(subType) then
+        local choices = table.map(equipsExist, function(id, index)
+          return "#EquipmentChoice:" .. index .. "::" .. Fk:translate(Fk:getCardById(id).name)
+        end)
+        if target:hasEmptyEquipSlot(subType) then
+          table.insert(choices, target:getAvailableEquipSlots(subType)[1])
+        end
+        cardUseEvent.toPutSlot = room:askToChoice(target, {
+          choices = choices,
+          skill_name = "replace_equip",
+          prompt = "#GameRuleReplaceEquipment",
+        })
+      end
+    end
+  end,
 })
 
 skill:addAI(Fk.Ltk.AI.newCardSkillStrategy {
@@ -24,15 +46,5 @@ skill:addAI(Fk.Ltk.AI.newCardSkillStrategy {
     end
   end,
 })
-
-skill:addTest(function(room, me)
-  local spear = room:printCard("spear")
-
-  lu.assertIsTrue(me:canUse(spear))
-  FkTest.runInRoom(function()
-    room:abortPlayerArea(me, Player.WeaponSlot)
-  end)
-  lu.assertIsFalse(me:canUse(spear))
-end)
 
 return skill

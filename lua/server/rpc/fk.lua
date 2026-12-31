@@ -25,7 +25,7 @@ local jsonrpc = require "server.rpc.jsonrpc"
 local stdio = require "server.rpc.stdio"
 local dispatchers = require "server.rpc.dispatchers"
 
-local callRpc = function(method, params)
+local callRpc = function(method, params, returnError)
   local req = jsonrpc.request(method, params)
   local id = req[jsonrpc.key_id]
   if RPC_MODE == "json" then
@@ -57,14 +57,18 @@ local callRpc = function(method, params)
       type(packet[jsonrpc.key_method]) ~= "string" and
       not packet[jsonrpc.key_error] then
 
+      if returnError then
+        return packet[jsonrpc.key_result], nil
+      end
       return packet[jsonrpc.key_result]
 
     elseif packet[jsonrpc.key_error] then
+      local errObj = packet[jsonrpc.key_error]
       local errmsg = ("method=%s params=%s ec=%d msg=%s"):format(
         method,
         json.encode(params),
-        packet[jsonrpc.key_error][jsonrpc.key_error_code],
-        packet[jsonrpc.key_error][jsonrpc.key_error_message]
+        errObj[jsonrpc.key_error_code],
+        errObj[jsonrpc.key_error_message]
       )
 
       -- 和Json RPC spec不合的一集，我们可能收到预期之外的error
@@ -73,6 +77,12 @@ local callRpc = function(method, params)
         -- id符合的话就报warn然后结束本函数
         fk.qWarning("RPC call error: " .. errmsg)
 
+        if returnError then
+          return nil, {
+            code = errObj[jsonrpc.key_error_code],
+            message = errObj[jsonrpc.key_error_message],
+          }
+        end
         return
       else
         -- 对于这种id不合的error包扔了
@@ -91,6 +101,9 @@ local callRpc = function(method, params)
     end
 
     ::continue::
+  end
+  if returnError then
+    return nil, { code = -1, message = "rpc_eof" }
   end
 end
 
@@ -216,7 +229,7 @@ local _Task_delay = function(self, ms)
 end
 
 local _Task_decreaseRefCount = function(self)
-  callRpc("Task_decreaseRefCount", { self.id })
+  return callRpc("Task_decreaseRefCount", { self.id }, true)
 end
 
 local _Task_saveGlobalState = function(self, key, jsonData)
@@ -253,7 +266,20 @@ end
 
 local _Task_getPlayer = function(self)
   local playerData = callRpc("Task_getPlayer", { self.id })
-  return fk.ServerPlayer(cbor.decode(playerData))
+  -- 兼容旧端整数 0、新端 CBOR null（cbor.null）、nil 或空串，仅对非空二进制串执行内层解码
+  if type(playerData) ~= "string" or #playerData == 0 then
+    return nil
+  end
+  local ok, decoded = pcall(cbor.decode, playerData)
+  if not ok or type(decoded) ~= "table" or decoded == cbor.null then
+    fk.qWarning("Task_getPlayer failed to decode player payload for task " .. tostring(self.id))
+    return nil
+  end
+  if type(decoded.id) ~= "number" or type(decoded.connId) ~= "number" or type(decoded.gameData) ~= "table" then
+    fk.qWarning("Task_getPlayer received malformed player payload for task " .. tostring(self.id))
+    return nil
+  end
+  return fk.ServerPlayer(decoded)
 end
 
 local _Task_MT = {
@@ -261,6 +287,9 @@ local _Task_MT = {
     getId = function(t) return t.id end,
     getTaskType = function(t) return t.taskType end,
     getData = function(t) return t.data end,
+    -- 保留字段缺失语义，不默认补 0；内部标志存于独立字段 _internal，避免与方法名重名遮蔽
+    getUserConnId = function(t) return t.userConnId end,
+    isInternal = function(t) return t._internal end,
 
     delay = _Task_delay,
     decreaseRefCount = _Task_decreaseRefCount,
@@ -277,17 +306,45 @@ fk.Task = function(t)
     id = t.id,
     taskType = t.taskType,
     data = t.data,
+    userConnId = t.userConnId,
+    _internal = t.isInternal,
   }, _Task_MT)
 end
 
 local _Server_getTask = function(_, id)
   local taskData = callRpc("Server_getTask", { id })
-  return fk.Task(cbor.decode(taskData))
+  if type(taskData) ~= "string" or #taskData == 0 then
+    return nil
+  end
+  local ok, decoded = pcall(cbor.decode, taskData)
+  if not ok or type(decoded) ~= "table" or decoded == cbor.null then
+    fk.qWarning("Server_getTask failed to decode task payload for id " .. tostring(id))
+    return nil
+  end
+  -- 严格核对解码后的任务 ID、类型与数据符合协议，以调度器原始 ID 为准
+  if type(decoded.id) ~= "number" or decoded.id ~= id or
+      type(decoded.taskType) ~= "string" or #decoded.taskType == 0 or
+      type(decoded.data) ~= "string" or #decoded.data == 0 then
+    fk.qWarning("Server_getTask received invalid task structure for id " .. tostring(id))
+    return nil
+  end
+  return fk.Task(decoded)
+end
+
+-- 当拉取或校验任务失败、尚未拿到 Task 实例时，按原始任务 ID 通知服务端结束任务
+local _Server_releaseTask = function(_, id)
+  return callRpc("Task_decreaseRefCount", { id }, true)
+end
+
+local _Server_syncRegistry = function(_, jsonStr)
+  return callRpc("Server_syncRegistry", { tostring(jsonStr) }, true)
 end
 
 fk.Server = function()
   return {
     getTask = _Server_getTask,
+    releaseTask = _Server_releaseTask,
+    syncRegistry = _Server_syncRegistry,
   }
 end
 

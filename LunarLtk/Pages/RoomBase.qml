@@ -1,16 +1,12 @@
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Controls.Material
-import QtQuick.Layouts
 import QtMultimedia
 
 import Fk
-import Fk.Components.Common
 import Fk.Widgets as W
 
 import LunarLtk
 import LunarLtk.Components
-import LunarLtk.Components.Photo as PhotoElement
 
 // Room系页面的公共代码（大概）
 // 反正放不可见元素就好了
@@ -145,7 +141,12 @@ W.PageBase {
     interval: 200
     running: true
     repeat: true
-    onTriggered: roomScene.handleRefreshData()
+    onTriggered: {
+      if (!Lua.client.gameStarted) { // 游戏结束仅刷一次
+        stop();
+      }
+      roomScene.handleRefreshData();
+    }
   }
 
   // ==== function 区 ====
@@ -223,14 +224,8 @@ W.PageBase {
   }
 
   function handleRefreshData() {
-    //ai说游戏结束别刷了
-    if (!Lua.client.gameStarted) {
-      return;
-    }
     dataModel.refreshData();
     Ltk.refreshStatusSkills();
-    // 刷托管按钮
-    trustBtn.enabled = true;
   }
 
   function handleOnPopupReady(command, data, model) {
@@ -258,12 +253,12 @@ W.PageBase {
       } else {
         Object.assign(prop, data.component?.prop ?? {});
       }
-    } else if (command == Command.MiniGame) {
+    } else if (command == Command.MiniGame || command == "ObserverMiniGame") {
       if (data.model) {
         component = Lua.createComponent(data.component);
         // console.log(component.status, component.errorString());
         Object.assign(prop, data.data?.prop ?? {});
-      } else { // 兼容旧版
+      } else { // 兼容旧版 / 旁观者只读视角
         component = Qt.createComponent(Cpp.path + "/" + data.component.url);
         needLoadData = data.data;
       }
@@ -378,6 +373,7 @@ W.PageBase {
   }
 
   function notifySkillInvoked(playerId, skillName, skillType) {
+    playSkinAction(playerId, "skill");
     const photo = getPhoto(playerId);
     if (!photo) {
       return;
@@ -398,6 +394,7 @@ W.PageBase {
     if (!photo) {
       return;
     }
+    playSkinAction(playerId, "skill", isDeputy ? photo.deputyGeneral : photo.general);
 
     bigAnim.sourceComponent = Qt.createComponent("LunarLtk.Components", "UltSkillAnimation");
     bigAnim.item.loadData({
@@ -444,10 +441,17 @@ W.PageBase {
     if (!photo) {
       return;
     }
+    playSkinAction(playerId, "hurt");
 
     setEmotion(playerId, "damage");
     photo.tremble();
     Backend.playSound("./audio/system/" + damageType + (damageNum > 1 ? "2" : ""));
+
+    if (damageNum < 2) return; // 大于等于2播放数字动画
+    const damageAnimCom = Qt.createComponent("LunarLtk.Components.Photo", "DamageNumberAnimation");
+    if (damageAnimCom.status !== Component.Ready) return;
+    const damageAnim = damageAnimCom.createObject(photo, { num: damageNum })
+    damageAnim.anim.start()
   }
 
   function playLoseHpEffect() {
@@ -601,6 +605,11 @@ W.PageBase {
 
   function getPhoto(id) {
     return dataModel.getPhoto(id)?.photoItem;
+  }
+
+  function playSkinAction(playerId, action, generalName) {
+    const photo = getPhoto(playerId);
+    return photo && typeof photo.playSkinAction === "function" ? photo.playSkinAction(action, generalName) : false;
   }
 
   function getPhotoOrDashboard(id) {
@@ -1112,6 +1121,7 @@ W.PageBase {
     addCallback(Command.ShowVirtualCard, showVirtualCard);
 
     addCallback("Ltk.SkillInvoked", (_, data) => popupLogArea.show(data, 3000, 2));
+    addCallback("Ltk.SkinAction", (_, data) => playSkinAction(data.player, data.action));
   }
 
   Component.onCompleted: {

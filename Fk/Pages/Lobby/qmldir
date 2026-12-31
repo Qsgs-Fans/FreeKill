@@ -20,3 +20,4 @@ BGSetting 1.0 BGSetting.qml
 AudioSetting 1.0 AudioSetting.qml
 ControlSetting 1.0 ControlSetting.qml
 UISetting 1.0 UISetting.qml
+TitleGalleryPage 1.0 TitleGalleryPage.qml

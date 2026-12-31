@@ -108,12 +108,12 @@ end
 
 ---@class ButtonSkillSpec: UsableSkillSpec
 ---@field public expand_pile? string | integer[] | fun(self: ButtonSkill, player: ServerPlayer): integer[]|string? @ 额外牌堆，牌堆名称或卡牌id表
----@field public min_target_num? integer @ 最小目标数
----@field public max_target_num? integer @ 最大目标数
----@field public target_num? integer @ 额定目标数
----@field public min_card_num? integer @ 最小卡牌数
----@field public max_card_num? integer @ 最大卡牌数
----@field public card_num? integer @ 额定卡牌数
+---@field public min_target_num? integer|fun(self: ButtonSkill, player: Player): integer? @ 最小目标数
+---@field public max_target_num? integer|fun(self: ButtonSkill, player: Player): integer? @ 最大目标数
+---@field public target_num? integer|fun(self: ButtonSkill, player: Player): integer? @ 额定目标数
+---@field public min_card_num? integer|fun(self: ButtonSkill, player: Player): integer? @ 最小卡牌数
+---@field public max_card_num? integer|fun(self: ButtonSkill, player: Player): integer? @ 最大卡牌数
+---@field public card_num? integer|fun(self: ButtonSkill, player: Player): integer? @ 额定卡牌数
 ---@field public handly_pile? boolean @ 是否能够选择“如手牌使用或打出”的牌
 ---@field public click_count? boolean @ 是否在点击按钮瞬间就计数并播放特效和语音
 ---@field public include_equip? boolean @ 选牌时是否展开装备区
@@ -246,12 +246,14 @@ end
 ---@field public role_visible? fun(self: VisibilitySkill, player: Player, target: Player): any @ 身份的可见性
 
 ---@class CardSpec
+---@field public can_disable? boolean @ 允许房主按完整牌名禁用，默认关闭
 ---@field public name string @ 卡牌的名字
 ---@field public suit? Suit @ 卡牌的花色（四色及无花色）
 ---@field public number? integer @ 卡牌的点数（0到K）
 ---@field public skill? ActiveSkill
 ---@field public special_skills? string[]
 ---@field public is_damage_card? boolean @ 是否为伤害类卡牌
+---@field public is_recover_card? boolean @ 是否为回复类卡牌
 ---@field public damage_type? integer @ 牌造成伤害的属性
 ---@field public multiple_targets? boolean @ 是否为多目标卡牌
 ---@field public stackable_delayed? boolean @ 是否为可堆叠的延时锦囊牌
@@ -278,7 +280,9 @@ function fk.readCardSpecToCard(card, spec)
   card.skill = skill or (card.type == Card.TypeEquip and
     Fk.skills["default_equip_skill"] or Fk.skills["default_card_skill"])
   card.special_skills = spec.special_skills
+  card.can_disable = spec.can_disable == true
   card.is_damage_card = spec.is_damage_card
+  card.is_recover_card = spec.is_recover_card
   card.damage_type = spec.damage_type
   card.multiple_targets = spec.multiple_targets
   card.stackable_delayed = spec.stackable_delayed
@@ -341,7 +345,8 @@ end
 ---@field public ui_settings? any @ ui规则
 ---@field public main_mode? string @ 主模式名（用于判断此模式是否为某模式的衍生）
 ---@field public winner_getter? fun(self: GameMode, victim: ServerPlayer): ServerPlayer | string @ 在死亡流程中用于判断是否结束游戏，并输出胜利者
----@field public surrender_func? fun(self: GameMode, playedTime: number, player: Player): table  @ 投降条件判断
+---@field public surrender_func? fun(self: GameMode, playedTime: number, player: Player): table @ 投降条件判断
+---@field public surrender_negotiation_func? fun(self: GameMode, playedTime: number, player: Player): table @ 协商投降条件判断
 ---@field public is_counted? fun(self: GameMode, room: Room): boolean @ 是否计入胜率统计
 ---@field public feasible? fun(self: GameMode, settings: W.SettingsParam): boolean @ 是否允许创房间
 ---@field public get_adjusted? fun(self: GameMode, player: ServerPlayer): table @ 调整玩家初始属性
@@ -379,6 +384,10 @@ function fk.CreateGameMode(spec)
     assert(type(spec.surrender_func) == "function")
     ret.surrenderFunc = spec.surrender_func
   end
+  if spec.surrender_negotiation_func then
+    assert(type(spec.surrender_negotiation_func) == "function")
+    ret.surrenderNegotiationFunc = spec.surrender_negotiation_func
+  end
   if spec.is_counted then
     assert(type(spec.is_counted) == "function")
     ret.countInFunc = spec.is_counted
@@ -410,8 +419,8 @@ end
 
 ---@class PoxiSpec
 ---@field name string
----@field card_filter fun(to_select: integer, selected: integer[], data: PoxiCardData[], extra_data: table|PoxiExtraData): any
----@field feasible fun(selected: integer[], data: PoxiCardData[], extra_data: table|PoxiExtraData): any
+---@field card_filter fun(to_select: integer, selected: integer[], data: PoxiCardData[], extra_data: table|PoxiExtraData): any @ askToArrangeCards调用的PoxiMethod的```data```为integer[][]，```extra_data```为integer[][]，请手动cast
+---@field feasible fun(selected: integer[], data: PoxiCardData[], extra_data: table|PoxiExtraData): any @ askToArrangeCards调用的PoxiMethod的```data```为integer[][]，```extra_data```为integer[][]，请手动cast
 ---@field post_select? fun(selected: integer[], data: PoxiCardData[], extra_data: table|PoxiExtraData): integer[]
 ---@field default_choice? fun(data: PoxiCardData[], extra_data: table|PoxiExtraData): integer[]
 ---@field prompt? string | fun(data: PoxiCardData[], extra_data: table|PoxiExtraData, selected: integer[]): string

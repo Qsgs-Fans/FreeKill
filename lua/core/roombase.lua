@@ -89,6 +89,19 @@ function RoomBase:getSettings(key)
   return t[key]
 end
 
+-- 十周年 BP 的禁将、备选、选将不计入投降时限。其余模式沿用整局时长。
+function RoomBase:usesBPSurrenderClock()
+  return self:getSettings("gameMode") == "m_2v2_mode" and self:getSettings("enable2v2BP")
+end
+
+-- 记录相对开局的秒数，重连时可直接配合 played_time 使用，不依赖两端时钟一致。
+function RoomBase:surrenderElapsed(playedTime)
+  if not self:usesBPSurrenderClock() then return playedTime end
+  local clock = self:getBanner("2v2_surrender_clock")
+  if not clock then return nil end
+  return math.max(0, playedTime - clock.offset)
+end
+
 -- 底层逻辑这一块之序列化和反序列化
 
 function RoomBase:serialize()

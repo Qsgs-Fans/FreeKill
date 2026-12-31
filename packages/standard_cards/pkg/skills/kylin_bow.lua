@@ -33,7 +33,7 @@ skill:addEffect(fk.DamageCaused, {
 skill:addAI(Fk.Ltk.AI.newInvokeStrategy{
   think = function(self, ai)
     ---@type DamageData
-    local data = ai.room.logic:getCurrentEvent().data
+    local data = ai.room.logic:getCurrentEvent().data._data
     local player = ai.player
     local ride_tab = {}
     for _, card in ipairs(data.to:getEquipCards()) do

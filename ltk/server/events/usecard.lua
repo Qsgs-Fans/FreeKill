@@ -199,30 +199,7 @@ function UseCard:main()
     useCardData.card.skill:onUse(room, useCardData)
   end
 
-  if useCardData.card.type == Card.TypeEquip then
-    local targets = useCardData.tos
-    if #targets == 1 then
-      local target = targets[1]
-      local subType = useCardData.card.sub_type
-      local equipsExist = target:getEquipments(subType)
-
-      if useCardData.toPutSlot == nil and #equipsExist > 0 and not target:hasEmptyEquipSlot(subType) then
-        local choices = table.map(equipsExist, function(id, index)
-          return "#EquipmentChoice:" .. index .. "::" .. Fk:translate(Fk:getCardById(id).name)
-        end)
-        if target:hasEmptyEquipSlot(subType) then
-          table.insert(choices, target:getAvailableEquipSlots(subType)[1])
-        end
-        useCardData.toPutSlot = room:askToChoice(target, {
-          choices = choices,
-          skill_name = "replace_equip",
-          prompt = "#GameRuleReplaceEquipment",
-        })
-      end
-    end
-  end
-
-  if logic:trigger(fk.PreCardUse, useCardData.from, useCardData) then
+  if logic:trigger(fk.PreCardUse, useCardData.from, useCardData) or useCardData.nullified then
     logic:breakEvent()
   end
 
@@ -273,6 +250,11 @@ function UseCard:main()
     end
 
     logic:trigger(event, useCardData.from, useCardData)
+
+    if useCardData.nullified then
+      logic:breakEvent()
+    end
+
     if event == fk.CardUsing then
       if not useCardData.toCard and #useCardData.tos == 0 then
         break
@@ -325,13 +307,13 @@ function RespondCard:main()
     -- respondCardData.attachedSkillAndUser = nil
   end
 
-  if logic:trigger(fk.PreCardRespond, respondCardData.from, respondCardData) then
+  if logic:trigger(fk.PreCardRespond, respondCardData.from, respondCardData) or respondCardData.nullified then
     logic:breakEvent()
   end
 
-  if not respondCardData.card:isVirtual() then
-    respondCardData.card = room:filterCard(respondCardData.card.id, respondCardData.from)
-  end
+  --if not respondCardData.card:isVirtual() then
+  --  respondCardData.card = room:filterCard(respondCardData.card.id, respondCardData.from)
+  --end
 
   local from = respondCardData.customFrom or respondCardData.from
   local card = respondCardData.card
@@ -365,6 +347,7 @@ function RespondCard:main()
     room:showVirtualCard(respondCardData.card, respondCardData.from, footnote, self.id)
   end
 
+  logic:trigger(fk.AfterCardRespondDeclared, from, respondCardData)
   logic:trigger(fk.CardResponding, from, respondCardData)
 end
 
@@ -564,6 +547,10 @@ local onAim = function(room, useCardData, aimEventCollaborators)
       useCardData.card = aimStruct.card
       useCardData.extra_data = aimStruct.extra_data
 
+      if useCardData.nullified then
+        room.logic:breakEvent()
+      end
+
       if #aimStruct:getAllTargets() == 0 then
         return false
       end
@@ -614,6 +601,10 @@ function UseCardEventWrappers:doCardUseEffect(useCardData)
   local realCardIds = self:getSubcardsByRule(useCardData.card, { Card.Processing })
 
   self.logic:trigger(fk.BeforeCardUseEffect, useCardData.from, useCardData)
+
+  if useCardData.nullified then
+    self.logic:breakEvent()
+  end
 
   -- 若为使用装备或延时锦囊牌，则直接置入对应区域，不进行生效结算了
   if useCardData.card.type == Card.TypeEquip then
@@ -822,9 +813,6 @@ end
 ---@param responseCardData RespondCardDataSpec
 function UseCardEventWrappers:responseCard(responseCardData)
   local new_data = RespondCardData:new(responseCardData)
-  -- if type(new_data.from) == "number" then
-  --   new_data:loadLegacy(responseCardData)
-  -- end
   return exec(RespondCard, new_data)
 end
 

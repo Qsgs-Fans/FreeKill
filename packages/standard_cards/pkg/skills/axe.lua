@@ -26,16 +26,36 @@ skill:addEffect(fk.CardEffectCancelledOut, {
       skill_name = skill.name,
       cancelable = true,
       pattern = tostring(Exppattern{ id = cards }),
-      prompt = "#axe-invoke::"..data.to.id, skip = true })
+      prompt = "#axe-invoke::"..data.to.id,
+      skip = true,
+    })
     if #cards > 0 then
-      event:setCostData(self, {cards = cards})
+      event:setCostData(self, { cards = cards })
       return true
     end
   end,
   on_use = function(self, event, target, player, data)
     player.room:throwCard(event:getCostData(self).cards, skill.name, player, player)
     data.isCancellOut = false
-    data.disresponsive = true
+    data:setDisresponsive(data.to)
+  end,
+})
+
+skill:addAI(Fk.Ltk.AI.newDiscardStrategy {
+  choose_cards = function(self, ai)
+    local effect = ai.room.logic:getCurrentEvent().data._data
+    local available_cards = ai:getEnabledCards()
+    ai:sortCards(available_cards, "keep_value")
+    available_cards = table.slice(available_cards, 1, 3)
+    if #available_cards == 2 then
+      local benefit = ai:getBenefitOfEvents(function(logic)
+        logic:moveCardTo(available_cards, Card.DiscardPile, nil, fk.ReasonDiscard, ai.data[1], nil, false, ai.player)
+        logic:doCardEffect(effect)
+      end)
+      if benefit >= 0 then
+        return available_cards, benefit
+      end
+    end
   end,
 })
 

@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Window
 import QtQuick.Layouts
+import QtQuick.Effects
 
 import Fk
 import Fk.Components.Lobby
@@ -12,182 +13,431 @@ import Fk.Widgets as W
 
 W.PageBase {
   id: root
+
+  readonly property bool usesLobbyWallpaper: true
   property alias roomModel: roomModel
   property var roomInfoCache: ({})
 
   property string password
-
   property int lobbyPlayerNum: 0
   property int serverPlayerNum: 0
+  property bool filtering: false
+  property bool unreadChat: false
+  property bool moreManageMode: false
 
-  property bool filtering: false // 筛选状态，用于刷新房间按钮
+  readonly property Item wallpaperBlurSource: StackView.view ? (StackView.view.wallpaperLayer ?? null) : null
 
-  ListModel {
-    id: roomModel
-  }
-
-  property int unreadChat: 0
+  ListModel { id: roomModel }
   Timer { id: opTimer; interval: 1000 }
 
-  component LobbyAction: ToolButton {
-    id: control
-    property bool primary: false
-    Layout.preferredHeight: 34
-    leftPadding: 15
-    rightPadding: 15
-    font.pixelSize: Config.uiFontSize(14)
-    contentItem: Text {
-      text: control.text
-      font: control.font
-      color: control.primary ? "white" : Config.inkColor
-      opacity: control.enabled ? 1 : 0.6
-      verticalAlignment: Text.AlignVCenter
-      horizontalAlignment: Text.AlignHCenter
-    }
-    background: Rectangle {
-      radius: 9
-      color: control.primary ? Config.themeRow[1] : control.hovered || control.down ? Config.selectedColor : Config.surfaceColor
-      border.color: control.visualFocus ? Config.accentColor : Config.lineColor
+  component UpdateDot: Rectangle {
+    anchors.right: parent.right
+    anchors.top: parent.top
+    anchors.margins: 2
+    width: 8
+    height: 8
+    radius: 4
+    color: Config.errorColor
+    border.width: 1.5
+    border.color: Config.surfaceColor
+    z: 2
+  }
+
+  function iconNameForPage(pageName) {
+    switch (pageName) {
+    case "Generals Overview": return "users";
+    case "Cards Overview": return "cards";
+    case "Modes Overview": return "book";
+    case "Replay": return "video";
+    case "Settings": return "settings";
+    case "About": return "info";
+    case "Ban List": return "ban";
+    case "Card Ban List": return "shield";
+    case "称号图鉴": return "crown";
+    case "Skin Settings": return "palette";
+    case "Skin Gallery": return "image";
+    case "player_achievements_page": return "trophy";
+    default: return "spark";
     }
   }
 
-  Rectangle {
-    anchors.fill: parent
-    gradient: Gradient {
-      GradientStop { position: 0; color: "#750a0e18" }
-      GradientStop { position: 0.11; color: "#1f0a0e18" }
-      GradientStop { position: 0.45; color: "#0f0a0e18" }
-      GradientStop { position: 1; color: "#420a0e18" }
-    }
+  function openSettingsDialog() {
+    lobby_drawer.popupKind = "settings";
+    lobby_drawer.sourceComponent = Qt.createComponent("Fk.Pages.Lobby", "EditProfile");
+    lobby_drawer.open();
   }
 
-  Rectangle {
-    width: parent.width
-    height: 54
-    color: Config.glassColor
+  function openCreateRoomDialog() {
+    Config.observing = false;
+    Config.replaying = false;
+    lobby_drawer.popupKind = "full";
+    lobby_drawer.sourceComponent = Qt.createComponent("CreateRoom.qml");
+    lobby_drawer.open();
+  }
+
+  // 沿用 0.5.27 的上下栏高度，触屏设备额外留出按钮热区。
+  readonly property real barScale: Math.min(1.32, Math.max(1.16, height / 540))
+  readonly property real touchBarHeight: Config.touchUi ? Math.ceil(Config.touchHeight * barScale) + 10 : 0
+
+  // ==================== Frosted Top Bar ====================
+  Item {
+    id: lobbyTopBar
+    anchors.left: parent.left
+    anchors.right: parent.right
+    anchors.top: parent.top
+    height: Math.max(56, root.touchBarHeight)
+    z: 10
+
+    Item {
+      anchors.fill: parent
+      clip: true
+      visible: root.wallpaperBlurSource !== null
+
+      ShaderEffectSource {
+        id: topBlurSrc
+        width: root.wallpaperBlurSource ? root.wallpaperBlurSource.width : lobbyTopBar.width
+        height: root.wallpaperBlurSource ? root.wallpaperBlurSource.height : lobbyTopBar.height
+        x: 0
+        y: 0
+        sourceItem: root.wallpaperBlurSource
+        live: true
+      }
+
+      MultiEffect {
+        anchors.fill: topBlurSrc
+        source: topBlurSrc
+        blurEnabled: true
+        blur: 1.0
+        blurMax: 36
+        saturation: 0.35
+      }
+    }
+
+    Rectangle {
+      anchors.fill: parent
+      color: Config.glassBarColor
+    }
+
+    Rectangle {
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.bottom: parent.bottom
+      height: 1
+      color: Config.glassBarEdgeColor
+    }
+
+    Rectangle {
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.bottom: parent.bottom
+      anchors.bottomMargin: 1
+      height: 1
+      color: Config.glassBarLineColor
+    }
+
     PersonalSettings {
       x: 16
-      width: Math.max(0, headerActions.x - 26)
-      height: 54
+      width: Math.max(120, headerActions.x - headerActions.width * (headerActions.scale - 1) - 28)
+      height: lobbyTopBar.height
     }
+
     RowLayout {
       id: headerActions
+      transformOrigin: Item.Right
+      scale: Math.min(root.barScale, Math.max(1, parent.width - 340) / Math.max(1, implicitWidth))
       anchors.right: parent.right
       anchors.rightMargin: 16
       anchors.verticalCenter: parent.verticalCenter
       spacing: 8
-      CheckBox {
-        id: autoFilterRoomCheck
-        checked: true
-        text: Lua.tr("Automatically Filter Room List")
+
+      // Material compact checkbox: 刷新时自动筛选房间
+      RowLayout {
+        id: autoFilterRow
+        property bool checked: true
+        Layout.preferredHeight: Config.touchUi ? Config.touchHeight : implicitHeight
+        spacing: 6
+
+        Rectangle {
+          width: Config.touchUi ? 23 : 16
+          height: width
+          radius: 4
+          color: autoFilterRow.checked ? Config.primaryColor : Config.surfaceColor
+          border.width: 1
+          border.color: autoFilterRow.checked ? Config.primaryColor : Config.outlineColor
+
+          W.UiIcon {
+            visible: autoFilterRow.checked
+            anchors.centerIn: parent
+            name: "check"
+            size: 11
+            strokeWidth: 2.6
+            iconColor: Config.primaryTextColor
+          }
+        }
+
+        Text {
+          text: Lua.tr("Automatically Filter Room List")
+          color: Config.surfaceVarTextColor
+          font.family: Config.fontBody
+          font.pixelSize: Config.uiFontSize(12)
+        }
+
+        W.TapHandler {
+          onTapped: autoFilterRow.checked = !autoFilterRow.checked
+        }
       }
-      LobbyAction {
-        Layout.alignment: Qt.AlignRight
-        text: Lua.tr("Refresh Room List").arg(roomModel.count)
+
+      Rectangle {
+        width: 1
+        height: 16
+        color: Config.outlineVariantColor
+      }
+
+      W.MButton {
+        size: "sm"
+        variant: "ghost"
+        iconName: "refresh"
+        text: "刷新"
+        trailingHint: String(roomModel.count)
         enabled: !opTimer.running
-        onClicked: { // 刷新，筛选
+        onClicked: {
           opTimer.start();
-          root.filtering = autoFilterRoomCheck.checked;
+          root.filtering = autoFilterRow.checked;
           Cpp.notifyServer("RefreshRoomList", "");
         }
-        // onPressAndHold: { // 取消筛选，刷新，但不清除筛选
-        //   opTimer.start();
-        //   ClientInstance.notifyServer("RefreshRoomList", "");
-        // }
+      }
 
-      }
-      LobbyAction {
+      W.MButton {
+        size: "sm"
+        variant: "ghost"
+        iconName: "filter"
         text: Lua.tr("Filter")
-        onClicked: { // 打开筛选框，在框内完成筛选，不刷新
-          lobby_drawer.sourceComponent = Qt.createComponent("FilterRoom.qml"); //roomFilterDialog;
-          lobby_drawer.open();
-        }
+        onClicked: filterDrawer.open()
       }
-      LobbyAction {
-        primary: true
+
+      W.MButton {
+        size: "sm"
+        variant: "gold"
+        iconName: "plus"
         text: Lua.tr("Create Room")
-        onClicked: {
-          lobby_drawer.sourceComponent =
-            Qt.createComponent("CreateRoom.qml");
-          lobby_drawer.open();
-          Config.observing = false;
-          Config.replaying = false;
-        }
+        onClicked: root.openCreateRoomDialog()
       }
-      LobbyAction {
+
+      W.MButton {
         id: exitButton
+        size: "sm"
+        variant: "ghost"
+        iconName: "exit"
         text: Lua.tr("Exit Lobby")
         onClicked: {
           App.showToast("Goodbye.");
           Config.saveConf();
           Cpp.quitLobby();
-          // 清空页面栈回到主界面(Init)，防止栈内残留的旧 Lobby/房间页导致退回旧页面
           App.backToStart();
         }
       }
     }
   }
 
-  GridView {
-    id: roomList
-    x: 16; y: 66
-    width: serverInfoLayout.x - x - 6
-    height: parent.height - 120
-    cellWidth: Math.floor(width / Math.max(4, Math.floor(width / 210)))
-    cellHeight: 68
-    ScrollBar.vertical: ScrollBar {}
-    delegate: RoomDelegate { timer: opTimer }
-    clip: true
-    model: roomModel
-  }
-
-  Rectangle {
-    id: serverInfoLayout
-    y: 66
-    width: 300
-    height: parent.height - 120
+  // ==================== Room Grid and Announcement ====================
+  Item {
+    id: lobbyMainArea
+    anchors.left: parent.left
     anchors.right: parent.right
+    anchors.top: lobbyTopBar.bottom
+    anchors.bottom: lobbyBottomBar.top
+    anchors.leftMargin: Math.round(parent.width * 0.03)
     anchors.rightMargin: 16
-    radius: 16
-    color: Qt.alpha(Config.surfaceColor, 0.84)
-    border.color: Config.lineColor
-    Label {
-      x: 16; y: 12
-      text: "服务器公告"
-      font.pixelSize: Config.uiFontSize(16)
-      font.bold: true
-    }
-    Rectangle { y: 44; height: 1; width: parent.width; color: Config.lineColor }
-    Flickable {
-      ScrollBar.vertical: ScrollBar {}
-      x: 16; y: 52
-      width: parent.width - 26
-      height: parent.height - 64
-      contentHeight: bulletin_info.height
+    anchors.topMargin: 12
+    anchors.bottomMargin: 12
+
+    GridView {
+      id: roomList
+      anchors.left: parent.left
+      anchors.top: parent.top
+      anchors.bottom: parent.bottom
+      anchors.right: serverInfoLayout.left
+      anchors.rightMargin: 6
+      // 以旧版 280 × 88 的网格为基准，余宽均分到各列。
+      readonly property int columns: Math.max(1, Math.floor(width / 280))
+      readonly property real cardScale: Math.max(1, (cellWidth - 8) / (280 - 8))
+      cellWidth: Math.max(1, Math.floor(width / columns))
+      cellHeight: Math.round((Config.touchUi ? 88 : 80) * cardScale) + 8
       clip: true
-      Label {
-        id: bulletin_info
-        width: parent.width - 6
-        wrapMode: Text.Wrap
-        textFormat: Text.MarkdownText
-        text: Config.serverMotd + "\n\n___\n\n" + Lua.tr("Bulletin Info")
-        onLinkActivated: link => Qt.openUrlExternally(link)
+      model: roomModel
+      delegate: RoomDelegate { timer: opTimer; contentScale: roomList.cardScale }
+      ScrollBar.vertical: W.CommonScrollBar {}
+
+      // Empty room list hint pill
+      Rectangle {
+        visible: roomModel.count === 0
+        anchors.centerIn: parent
+        width: Math.min(roomList.width - 24, Math.max(280, emptyMessage.implicitWidth + 48))
+        height: Math.max(86, emptyMessage.implicitHeight + 32)
+        radius: 14
+        color: Qt.alpha(Config.surfaceColor, 0.88)
+        border.width: 1
+        border.color: Config.outlineVariantColor
+
+        ColumnLayout {
+          id: emptyMessage
+          width: Math.max(0, parent.width - 48)
+          anchors.centerIn: parent
+          spacing: 5
+          Text {
+            Layout.fillWidth: true
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+            text: "当前暂无可显示的房间"
+            color: Config.surfaceTextColor
+            font.family: Config.fontBody
+            font.pixelSize: Config.uiFontSize(14)
+            font.weight: Font.DemiBold
+          }
+          Text {
+            Layout.fillWidth: true
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+            text: "点击右上角「刷新」或「创建房间」开始对局"
+            color: Config.surfaceFaintTextColor
+            font.family: Config.fontBody
+            font.pixelSize: Config.uiFontSize(12)
+          }
+        }
+      }
+    }
+
+    Rectangle {
+      id: serverInfoLayout
+      width: Config.touchUi ? Math.min(300, parent.width * 0.245) : 300
+      anchors.right: parent.right
+      anchors.top: parent.top
+      anchors.bottom: parent.bottom
+      radius: 16
+      color: Qt.alpha(Config.surfaceColor, Config.darkMode ? 0.86 : 0.80)
+      border.width: 1
+      border.color: Config.outlineVariantColor
+
+      ColumnLayout {
+        anchors.fill: parent
+        spacing: 0
+
+        RowLayout {
+          Layout.fillWidth: true
+          Layout.preferredHeight: 46
+          Layout.leftMargin: 16
+          Layout.rightMargin: 16
+          spacing: 8
+
+          Text {
+            text: "公告"
+            color: Config.surfaceTextColor
+            font.family: Config.fontBody
+            font.pixelSize: Config.uiFontSize(15)
+            font.weight: Font.Bold
+          }
+
+          W.MTag {
+            tone: "gold"
+            text: "服务器"
+          }
+
+          Item { Layout.fillWidth: true }
+
+          Text {
+            text: "更新日志"
+            color: Config.surfaceFaintTextColor
+            font.family: Config.fontBody
+            font.pixelSize: 11
+          }
+        }
+
+        Rectangle {
+          Layout.fillWidth: true
+          height: 1
+          color: Config.outlineVariantColor
+        }
+
+        Flickable {
+          id: bulletinFlick
+          Layout.fillWidth: true
+          Layout.fillHeight: true
+          Layout.leftMargin: 16
+          Layout.rightMargin: 10
+          Layout.topMargin: 10
+          Layout.bottomMargin: 12
+          contentWidth: width
+          contentHeight: bulletinCol.implicitHeight
+          clip: true
+          ScrollBar.vertical: W.CommonScrollBar {}
+
+          ColumnLayout {
+            id: bulletinCol
+            width: bulletinFlick.width - 6
+            spacing: 12
+
+            Rectangle {
+              visible: Config.serverMotd.trim().length > 0
+              Layout.fillWidth: true
+              implicitHeight: motdLbl.implicitHeight + 18
+              radius: 10
+              color: Qt.alpha(Config.surface2Color, 0.78)
+              border.width: 1
+              border.color: Config.outlineVariantColor
+
+              Text {
+                id: motdLbl
+                anchors.fill: parent
+                anchors.margins: 9
+                wrapMode: Text.Wrap
+                textFormat: Text.MarkdownText
+                color: Config.surfaceTextColor
+                font.family: Config.fontBody
+                font.pixelSize: Config.uiFontSize(12)
+                lineHeight: 1.45
+                text: Config.serverMotd
+                onLinkActivated: link => Qt.openUrlExternally(link)
+              }
+            }
+
+            Text {
+              id: bulletin_info
+              Layout.fillWidth: true
+              wrapMode: Text.Wrap
+              textFormat: Text.MarkdownText
+              color: Config.surfaceVarTextColor
+              font.family: Config.fontBody
+              font.pixelSize: Config.uiFontSize(12)
+              lineHeight: 1.5
+              text: Lua.tr("Bulletin Info")
+              onLinkActivated: link => Qt.openUrlExternally(link)
+            }
+          }
+        }
       }
     }
   }
 
+  // ==================== Bottom-Left Lobby Chat Popup (344x304) ====================
   Popup {
     id: chatPanel
     parent: Overlay.overlay
     readonly property real uiScale: Config.winScale || 1
     transformOrigin: Popup.BottomLeft
-    width: Math.min(344 * uiScale, parent.width - 32 * uiScale)
-    height: Math.min(304 * uiScale, parent.height - 120 * uiScale)
+    width: Math.min((Config.touchUi ? 420 : 344) * uiScale, parent.width - 32 * uiScale)
+    height: Math.min((Config.touchUi ? 370 : 304) * uiScale, parent.height - (lobbyTopBar.height + lobbyBottomBar.height + 24) * uiScale)
     x: 16 * uiScale
-    y: parent.height - height - 54 * uiScale
-    padding: 10 * uiScale
-    onOpened: root.unreadChat = 0
-    background: Rectangle { color: Config.surfaceColor; radius: 16 * chatPanel.uiScale; border.color: Config.lineColor }
+    y: parent.height - height - (lobbyBottomBar.height + 12) * uiScale
+    padding: 0
+    onAboutToShow: root.unreadChat = false
+
+    background: Rectangle {
+      color: Config.surfaceColor
+      radius: 16 * chatPanel.uiScale
+      border.width: 1
+      border.color: Config.outlineVariantColor
+    }
+
     contentItem: Item {
       MouseArea {
         anchors.fill: parent
@@ -195,231 +445,457 @@ W.PageBase {
         onWheel: wheel => wheel.accepted = true
       }
 
-      ChatBox {
-        id: lobbyChat
+      ColumnLayout {
         transformOrigin: Item.TopLeft
         scale: chatPanel.uiScale
         width: parent.width / scale
         height: parent.height / scale
-        isLobby: true
-        color: Config.surfaceColor
-        clip: true
-      }
-    }
-  }
+        spacing: 0
 
-  Rectangle { width: parent.width; height: 42; anchors.bottom: parent.bottom; color: Config.glassColor }
-  RowLayout {
-    id: buttonRow
-    x: 16; width: parent.width - 32; height: 42
-    anchors.bottom: parent.bottom
-    ToolButton {
-      text: "大厅聊天  " + root.lobbyPlayerNum
-      onClicked: chatPanel.visible ? chatPanel.close() : chatPanel.open()
-      background: Rectangle { radius: 16; color: Config.selectedColor }
-      Layout.preferredHeight: 32
-      Rectangle {
-        visible: root.unreadChat > 0
-        anchors.right: parent.right
-        width: 9; height: 9; radius: 5; color: "#e5484d"
-      }
-    }
-    Label { text: "总在线  " + root.serverPlayerNum; font.pixelSize: Config.uiFontSize(13); color: Config.mutedColor }
-    Item { Layout.fillWidth: true }
-
-    Repeater {
-      Layout.alignment: Qt.AlignVCenter
-      model: ListModel {
-        id: preferredButtonsModel
-      }
-      delegate: W.ButtonContent {
-        text: Lua.tr(name)
-        font.bold: true
-        icon.source: iconUrl
-        plainButton: true
-        Layout.preferredHeight: 34
-        backgroundColor: "transparent"
-
-        onClicked: root.handleClickButton(model)
-      }
-    }
-
-    W.ButtonContent {
-      Layout.alignment: Qt.AlignVCenter
-      plainButton: true
-        Layout.preferredHeight: 34
-        backgroundColor: "transparent"
-      text: "更多"
-      font.bold: true
-      icon.source: Cpp.path + "/image/symbolic/categories/emoji-symbols-symbolic.svg"
-      onClicked: {
-        morePagesDrawer.open();
-      }
-    }
-
-    Item { Layout.preferredWidth: 2 }
-  }
-
-  Drawer {
-    id: morePagesDrawer
-    width: 0.6 * Config.winWidth
-    height: Config.winHeight
-    interactive: mainStack.currentItem === root
-    edge: Qt.RightEdge
-
-    dim: false
-
-    background: Rectangle {
-      color: Config.glassColor
-      gradient: Gradient {
-        orientation: Gradient.Horizontal
-        GradientStop { position: 0.0; color: "transparent" }
-        GradientStop { position: 0.2; color: Config.glassColor }
-      }
-    }
-
-    Item {
-      // 经典Popup要套壳个Item 烂QML
-      id: moreManager
-      property bool isManageMode: false
-
-      width: parent.width / Config.winScale
-      height: parent.height / Config.winScale
-      scale: Config.winScale
-      anchors.centerIn: parent
-
-      ColumnLayout {
-        height: parent.height - 20
-        width: parent.width * 0.8 - 80//- 40 - 40
-        anchors.right: parent.right
-        anchors.rightMargin: 40
-
-        ListView {
-          id: morePagesListView
+        RowLayout {
           Layout.fillWidth: true
-          Layout.fillHeight: true
-          clip: true
+          Layout.preferredHeight: 46
+          Layout.leftMargin: 16
+          Layout.rightMargin: 8
+          spacing: 8
 
-          spacing: 16
-
-          model: ListModel {
-            id: morePagesModel
+          Text {
+            text: "大厅聊天"
+            color: Config.surfaceTextColor
+            font.family: Config.fontBody
+            font.pixelSize: Config.uiFontSize(15)
+            font.weight: Font.Bold
           }
 
-          delegate: ColumnLayout {
-            id: morePagesItem
-            width: morePagesListView.width
-
-            Label {
-              text: Lua.tr(pkname)
-              font.pixelSize: Config.uiFontSize(18)
-              // font.bold: true
-              textFormat: Text.RichText
-              wrapMode: Text.WrapAnywhere
-              Layout.fillWidth: true
-            }
-
+          RowLayout {
+            spacing: 5
             Rectangle {
-              Layout.fillWidth: true
-              Layout.preferredHeight: 2
-              color: Config.lineColor
-              gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0.4; color: Config.lineColor }
-                GradientStop { position: 0.6; color: "transparent" }
-              }
+              width: 6
+              height: 6
+              radius: 3
+              color: Config.successColor
             }
-
-            Item {
-              Layout.preferredHeight: 4
+            Text {
+              text: root.lobbyPlayerNum + " 人在线"
+              color: Config.surfaceFaintTextColor
+              font.family: Config.fontBody
+              font.pixelSize: 11
             }
+          }
 
-            Grid {
-              rowSpacing: 8
-              columnSpacing: 8
-              columns: 3
-              Layout.leftMargin: 2
+          Item { Layout.fillWidth: true }
 
-              Repeater {
-                model: pages
-                delegate: W.ButtonContent {
-                  text: Lua.tr(name)
-                  font.bold: true
-                  icon.source: iconUrl
-                  width: morePagesItem.width / 3 - 8
-                  plainButton: false
-
-                  onClicked: {
-                    if (moreManager.isManageMode) {
-                      const idx = Config.preferredButtons.indexOf(name);
-                      if (idx !== -1) {
-                        Config.preferredButtons.splice(idx, 1);
-                      } else {
-                        Config.preferredButtons.unshift(name);
-                        if (Config.preferredButtons.length > 5) {
-                          Config.preferredButtons.pop();
-                        }
-                      }
-                      Config.saveConf();
-                      root.rearrangePreferred();
-                    } else {
-                      morePagesDrawer.close();
-                      root.handleClickButton(model);
-                    }
-                  }
-
-                  backgroundColor: {
-                    if (moreManager.isManageMode && Config.preferredButtons.includes(name)) {
-                      return "gold";
-                    }
-                    return "#E6E6E7";
-                  }
-
-                  Behavior on backgroundColor {
-                    ColorAnimation { duration: 200 } }
-                }
-              }
-            }
+          W.MIconButton {
+            small: true
+            iconName: "chevDown"
+            onClicked: chatPanel.close()
           }
         }
 
         Rectangle {
           Layout.fillWidth: true
-          Layout.preferredHeight: 2
-          color: Config.lineColor
-          gradient: Gradient {
-            orientation: Gradient.Horizontal
-            GradientStop { position: 0.4; color: "transparent" }
-            GradientStop { position: 0.6; color: Config.lineColor }
-          }
+          height: 1
+          color: Config.outlineVariantColor
         }
 
-        Item {
-          Layout.preferredHeight: 4
-        }
-
-        W.ButtonContent {
-          Layout.alignment: Qt.AlignRight
-          Layout.preferredWidth: parent.width / 3 - 4
-          text: moreManager.isManageMode ? "完成修改" : "添加到下方"
-          font.bold: true
-          icon.source: Cpp.path + "/image/symbolic/places/user-bookmarks-symbolic.svg"
-          plainButton: false
-          onClicked: {
-            moreManager.isManageMode = !moreManager.isManageMode;
-          }
+        ChatBox {
+          id: lobbyChat
+          Layout.fillWidth: true
+          Layout.fillHeight: true
+          isLobby: true
+          clip: true
         }
       }
     }
   }
 
+  // ==================== Frosted Bottom Bar ====================
+  Item {
+    id: lobbyBottomBar
+    anchors.left: parent.left
+    anchors.right: parent.right
+    anchors.bottom: parent.bottom
+    height: Math.max(54, root.touchBarHeight)
+    z: 10
+
+    Item {
+      anchors.fill: parent
+      clip: true
+      visible: root.wallpaperBlurSource !== null
+
+      ShaderEffectSource {
+        id: bottomBlurSrc
+        width: root.wallpaperBlurSource ? root.wallpaperBlurSource.width : lobbyBottomBar.width
+        height: root.wallpaperBlurSource ? root.wallpaperBlurSource.height : lobbyBottomBar.height
+        x: 0
+        y: -lobbyBottomBar.y
+        sourceItem: root.wallpaperBlurSource
+        live: true
+      }
+
+      MultiEffect {
+        anchors.fill: bottomBlurSrc
+        source: bottomBlurSrc
+        blurEnabled: true
+        blur: 1.0
+        blurMax: 36
+        saturation: 0.35
+      }
+    }
+
+    Rectangle {
+      anchors.fill: parent
+      color: Config.glassBarColor
+    }
+
+    Rectangle {
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.top: parent.top
+      height: 1
+      color: Config.glassBarEdgeColor
+    }
+
+    Rectangle {
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.top: parent.top
+      anchors.topMargin: 1
+      height: 1
+      color: Config.glassBarLineColor
+    }
+
+    RowLayout {
+      id: buttonRow
+      anchors.left: parent.left
+      anchors.leftMargin: 16
+      anchors.verticalCenter: parent.verticalCenter
+      transformOrigin: Item.Left
+      readonly property real available: Math.max(1, parent.width - 32)
+      scale: Math.min(root.barScale, available / Math.max(1, implicitWidth))
+      width: available / scale
+      spacing: 12
+
+      // Bottom-left Chat Capsule
+      Rectangle {
+        id: chatEntryCapsule
+        Layout.preferredHeight: Config.touchUi ? Config.touchHeight : 28
+        Layout.preferredWidth: chatCapRow.implicitWidth + (Config.touchUi ? 28 : 18)
+        radius: height / 2
+        readonly property bool active: chatPanel.visible || chatCapHover.hovered
+        color: active ? Config.accentSoftColor : Config.surface2Color
+        border.width: 1
+        border.color: active ? Config.primaryColor : Config.outlineVariantColor
+
+        HoverHandler { id: chatCapHover }
+
+        W.TapHandler {
+          onTapped: chatPanel.visible ? chatPanel.close() : chatPanel.open()
+        }
+
+        RowLayout {
+          id: chatCapRow
+          anchors.centerIn: parent
+          spacing: 6
+
+          W.UiIcon {
+            name: "chat"
+            size: 14
+            iconColor: Config.primaryColor
+          }
+
+          Text {
+            text: "大厅聊天"
+            color: chatEntryCapsule.active ? Config.primaryColor : Config.surfaceTextColor
+            font.family: Config.fontBody
+            font.pixelSize: Config.uiFontSize(Config.touchUi ? 15 : 12)
+            font.weight: Font.DemiBold
+          }
+
+          RowLayout {
+            spacing: 4
+            Rectangle {
+              width: 5
+              height: 5
+              radius: 2.5
+              color: Config.successColor
+            }
+            Text {
+              text: String(root.lobbyPlayerNum)
+              color: Config.surfaceFaintTextColor
+              font.family: Config.fontMono
+              font.pixelSize: 11
+            }
+          }
+        }
+
+        UpdateDot {
+          visible: root.unreadChat && !chatPanel.visible
+          anchors.margins: 0
+          width: Config.touchUi ? 12 : 9
+          height: width
+          radius: width / 2
+        }
+      }
+
+      RowLayout {
+        spacing: 4
+        Text {
+          text: "总在线"
+          color: Config.surfaceVarTextColor
+          font.family: Config.fontBody
+          font.pixelSize: Config.uiFontSize(12)
+        }
+        Text {
+          text: String(root.serverPlayerNum)
+          color: Config.surfaceTextColor
+          font.family: Config.fontMono
+          font.pixelSize: Config.uiFontSize(12)
+          font.weight: Font.DemiBold
+        }
+      }
+
+      Item { Layout.fillWidth: true }
+
+      Repeater {
+        model: ListModel { id: preferredButtonsModel }
+        delegate: W.MButton {
+          size: "sm"
+          variant: "ghost"
+          iconName: root.iconNameForPage(name)
+          text: Lua.tr(name)
+          showDot: name === "Generals Overview" && Config.hasGeneralUpdates
+          onClicked: root.handleClickButton(model)
+        }
+      }
+
+      W.MButton {
+        size: "sm"
+        variant: "ghost"
+        iconName: "more"
+        text: "更多"
+        showDot: Config.hasGeneralUpdates && !Config.preferredButtons.includes("Generals Overview")
+        onClicked: morePagesDrawer.open()
+      }
+    }
+  }
+
+  // ==================== Filter Room Right Drawer (438px) ====================
+  W.RightDrawer {
+    id: filterDrawer
+    drawerWidth: 438
+    title: "筛选房间"
+    hasFooter: false
+
+    Loader {
+      id: filterLoader
+      anchors.fill: parent
+      active: filterDrawer.visible
+      source: "FilterRoom.qml"
+      onLoaded: {
+        if (item) {
+          item.finished.connect(() => filterDrawer.close());
+        }
+      }
+    }
+  }
+
+  // ==================== More Entries Right Drawer (318px) ====================
+  W.RightDrawer {
+    id: morePagesDrawer
+    drawerWidth: Config.touchUi ? 438 : 364
+    title: "更多"
+    subtitle: root.moreManageMode ? "点击条目固定或取消" : ""
+    hasFooter: true
+
+    onClosed: root.moreManageMode = false
+
+    ListView {
+      id: morePagesListView
+      anchors.fill: parent
+      anchors.leftMargin: 16
+      anchors.rightMargin: 10
+      topMargin: 8
+      bottomMargin: 12
+      clip: true
+      spacing: 12
+      model: ListModel { id: morePagesModel }
+      ScrollBar.vertical: W.CommonScrollBar {}
+
+      delegate: ColumnLayout {
+        id: morePagesItem
+        width: morePagesListView.width - 6
+        readonly property real buttonWidth: Math.max(0, Math.floor((width - 8) / 2))
+        spacing: 6
+
+        W.SectionEyebrow {
+          Layout.fillWidth: true
+          text: Lua.tr(pkname)
+        }
+
+        GridLayout {
+          Layout.fillWidth: true
+          columns: 2
+          columnSpacing: 8
+          rowSpacing: 6
+
+          Repeater {
+            model: pages
+            delegate: Rectangle {
+              id: moreRow
+              Layout.preferredWidth: morePagesItem.buttonWidth
+              Layout.minimumWidth: morePagesItem.buttonWidth
+              Layout.maximumWidth: morePagesItem.buttonWidth
+              Layout.preferredHeight: Config.touchUi ? Config.touchHeight : 38
+              radius: 8
+              readonly property string pageName: name
+              readonly property bool pinned: Config.preferredButtons.includes(pageName)
+              color: root.moreManageMode && pinned ? Config.primaryContainerColor
+                   : (moreHover.hovered ? Config.surface3Color : Config.surface2Color)
+              border.width: 1
+              border.color: root.moreManageMode && pinned ? Config.accentLineColor : Config.outlineVariantColor
+
+              HoverHandler { id: moreHover }
+
+              W.TapHandler {
+                onTapped: {
+                  if (root.moreManageMode) {
+                    const idx = Config.preferredButtons.indexOf(name);
+                    if (idx !== -1) {
+                      Config.preferredButtons.splice(idx, 1);
+                    } else {
+                      Config.preferredButtons.unshift(name);
+                      if (Config.preferredButtons.length > 5) {
+                        Config.preferredButtons.pop();
+                      }
+                    }
+                    Config.saveConf();
+                    root.rearrangePreferred();
+                  } else {
+                    morePagesDrawer.close();
+                    root.handleClickButton(model);
+                  }
+                }
+              }
+
+              Item {
+                anchors.fill: parent
+                anchors.margins: 7
+                readonly property int sideWidth: moreRow.pinned ? pinBadge.implicitWidth : 16
+
+                W.UiIcon {
+                  anchors.left: parent.left
+                  anchors.verticalCenter: parent.verticalCenter
+                  name: root.iconNameForPage(moreRow.pageName)
+                  size: 15
+                  iconColor: Config.primaryColor
+
+                  Rectangle {
+                    visible: moreRow.pageName === "Generals Overview" && Config.hasGeneralUpdates
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    width: 6
+                    height: 6
+                    radius: 3
+                    color: Config.errorColor
+                  }
+                }
+
+                Text {
+                  anchors.centerIn: parent
+                  width: Math.max(0, parent.width - (parent.sideWidth + 3) * 2)
+                  horizontalAlignment: Text.AlignHCenter
+                  verticalAlignment: Text.AlignVCenter
+                  text: Lua.tr(moreRow.pageName)
+                  color: moreRow.pinned && root.moreManageMode
+                       ? Config.primaryContainerTextColor : Config.surfaceTextColor
+                  font.family: Config.fontBody
+                  font.pixelSize: Config.uiFontSize(12.5)
+                  font.weight: moreRow.pinned && root.moreManageMode ? Font.DemiBold : Font.Medium
+                  elide: Text.ElideRight
+                }
+
+                Rectangle {
+                  id: pinBadge
+                  anchors.right: parent.right
+                  anchors.verticalCenter: parent.verticalCenter
+                  visible: moreRow.pinned
+                  radius: 4
+                  implicitHeight: 18
+                  implicitWidth: pinTxt.implicitWidth + 6
+                  color: Config.primaryContainerColor
+
+                  Text {
+                    id: pinTxt
+                    anchors.centerIn: parent
+                    text: "固定"
+                    color: Config.primaryContainerTextColor
+                    font.family: Config.fontBody
+                    font.pixelSize: 12
+                    font.weight: Font.Medium
+                  }
+                }
+
+                W.UiIcon {
+                  anchors.right: parent.right
+                  anchors.verticalCenter: parent.verticalCenter
+                  visible: !root.moreManageMode && !moreRow.pinned
+                  name: "chevRight"
+                  size: 12
+                  iconColor: Config.surfaceFaintTextColor
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    footerData: [
+      Text {
+        Layout.fillWidth: true
+        text: "常用入口可固定到底栏，方便随时打开"
+        color: Config.surfaceFaintTextColor
+        font.family: Config.fontBody
+        font.pixelSize: 11
+        wrapMode: Text.WordWrap
+      },
+      W.MButton {
+        size: "sm"
+        variant: root.moreManageMode ? "gold" : "default"
+        iconName: root.moreManageMode ? "check" : "plus"
+        text: root.moreManageMode ? "完成" : "固定"
+        onClicked: root.moreManageMode = !root.moreManageMode
+      }
+    ]
+  }
+
+  // ==================== Modal Host (Settings 900x444 / Full-canvas CreateRoom / Generic) ====================
   W.PopupLoader {
     id: lobby_drawer
-    modal: true
+    property string popupKind: "default"
     padding: 0
-    width: Config.winWidth * 0.80
-    height: Config.winHeight * 0.95
+    closePolicy: popupKind === "full" ? Popup.CloseOnEscape : (Popup.CloseOnEscape | Popup.CloseOnPressOutside)
+    width: popupKind === "full" ? Config.winWidth
+         : (popupKind === "settings" ? Math.min(Config.winWidth * 0.96, 900 * Config.winScale)
+            : Math.min(Config.winWidth * 0.92, 980 * Config.winScale))
+    height: popupKind === "full" ? Config.winHeight
+          : (popupKind === "settings" ? Math.min(Config.winHeight * 0.94, 444 * Config.winScale)
+             : Math.min(Config.winHeight * 0.92, 486 * Config.winScale))
     anchors.centerIn: parent
+
+    background: Rectangle {
+      color: Config.surfaceColor
+      radius: lobby_drawer.popupKind === "full" ? 0 : 16
+      border.width: lobby_drawer.popupKind === "full" ? 0 : 1
+      border.color: Config.outlineVariantColor
+      MouseArea {
+        anchors.fill: parent
+        acceptedButtons: Qt.AllButtons
+        hoverEnabled: true
+        onWheel: wheel => wheel.accepted = true
+      }
+    }
   }
 
   function enterRoom(roomId, playerNum, capacity, pw) {
@@ -453,7 +929,7 @@ W.PageBase {
       `<img src="${Cpp.path}/image/emoji/$1.png" height="24" width="24" />`);
     raw.msg = raw.msg.replace(/\{emoji([0-9]+)\}/g,
       `<img src="${Cpp.path}/image/emoji/$1.png" height="24" width="24" />`);
-    if (!chatPanel.visible) root.unreadChat++;
+    if (!chatPanel.visible) root.unreadChat = true;
     lobbyChat.append(msg);
     danmu.sendLog("<b>" + raw.userName + "</b>: " + raw.msg);
   }
@@ -468,7 +944,7 @@ W.PageBase {
     data.forEach(room => {
       const [roomId, roomName, gameMode, playerNum, capacity, hasPassword,
         outdated] = room;
-      if (filtering) { // 筛选
+      if (filtering) {
         const f = Config.preferredFilter;
         if ((f.name !== '' && !roomName.includes(f.name))
           || (f.id !== '' && !roomId.toString().includes(f.id))
@@ -477,7 +953,6 @@ W.PageBase {
             (f.full === 0 ? playerNum < capacity : playerNum >= capacity))
           || (f.hasPassword !== 2 &&
             (f.hasPassword === 0 ? !hasPassword : hasPassword))
-          // || (capacityList.length > 0 && !capacityList.includes(capacity))
         ) return;
       }
       roomModel.append({
@@ -489,14 +964,11 @@ W.PageBase {
   }
 
   function updatePlayerNum(sender, data) {
-    const l = data[0];
-    const s = data[1];
-    lobbyPlayerNum = l;
-    serverPlayerNum = s;
+    lobbyPlayerNum = data[0];
+    serverPlayerNum = data[1];
   }
 
   function handleEnterRoom(sender, data) {
-    // jsonData: int capacity, int timeout, settings
     Config.roomCapacity = data[0];
     Config.roomTimeout = data[1] - 1;
     const roomSettings = data[2];
@@ -506,9 +978,10 @@ W.PageBase {
     if (roomSettings.roomId !== undefined) {
       displayName += "[{id}]".replace("{id}", roomSettings.roomId);
     }
-    Config.headerName = Lua.tr("Current room: %1").arg(displayName);
+    Config.headerName = displayName;
     Config.observing = !!roomSettings.isObserver;
     App.enterNewPage(Qt.createComponent("Fk.Pages.Common", "RoomPage"), {
+      replaySession: Config.replaying,
       gameComponent: Qt.createComponent("Fk.Pages.Common", "WaitingRoom"),
     });
     App.setBusy(false);
@@ -531,31 +1004,36 @@ W.PageBase {
   }
 
   function handleClickButton(data) {
-    const { popup, qml } = data;
+    const { name, popup, qml } = data;
     const comp = Lua.createComponent(qml);
     if (!popup) {
       App.enterNewPage(comp);
     } else {
+      lobby_drawer.popupKind = (name === "Settings") ? "settings"
+                             : ((name === "Skin Gallery" || name === "称号图鉴") ? "full" : "default");
       lobby_drawer.sourceComponent = comp;
       lobby_drawer.open();
     }
   }
 
-  function rearrangePreferred(){
+  function rearrangePreferred() {
     const preferredOrder = [];
     preferredButtonsModel.clear();
     for (let i = 0; i < morePagesModel.count; i++) {
       const v = morePagesModel.get(i);
       for (let j = 0; j < v.pages.count; j++) {
         const vp = v.pages.get(j);
-        const vi = Config.preferredButtons.indexOf(vp.name)
+        const vi = Config.preferredButtons.indexOf(vp.name);
         if (vi !== -1) {
           preferredOrder[vi] = vp;
         }
       }
     }
-    for (const vp of preferredOrder) {
-      preferredButtonsModel.append(vp);
+    for (let i = 0; i < preferredOrder.length; i++) {
+      const vp = preferredOrder[i];
+      if (vp !== undefined) {
+        preferredButtonsModel.append(vp);
+      }
     }
   }
 
@@ -566,7 +1044,6 @@ W.PageBase {
 
     addCallback(Command.UpdateRoomList, updateRoomList);
     addCallback(Command.UpdatePlayerNum, updatePlayerNum);
-
     addCallback(Command.EnterRoom, handleEnterRoom);
 
     const customPagesSpecs = Lua.fn(`function()
@@ -578,7 +1055,6 @@ W.PageBase {
           pages = Fk.packages[name].customPages
         }
       end)
-
       return pkgs
     end`)();
 
@@ -588,45 +1064,55 @@ W.PageBase {
         {
           name: "Modes Overview",
           iconUrl: Cpp.path + "/image/symbolic/categories/applications-games-symbolic.svg",
-          qml: {
-            uri: "Fk.Pages.Common",
-            name: "ModesOverview",
-          }
+          qml: { uri: "Fk.Pages.Common", name: "ModesOverview" }
         },
         {
           name: "Replay",
           iconUrl: Cpp.path + "/image/symbolic/categories/emoji-recent-symbolic.svg",
-          qml: {
-            uri: "Fk.Pages.Replay",
-            name: "Replay",
-          }
+          qml: { uri: "Fk.Pages.Replay", name: "Replay" }
         },
         {
           name: "Settings",
           iconUrl: Cpp.path + "/image/symbolic/categories/applications-system-symbolic.svg",
           popup: true,
-          qml: {
-            uri: "Fk.Pages.Lobby",
-            name: "EditProfile",
-          }
+          qml: { uri: "Fk.Pages.Lobby", name: "EditProfile" }
+        },
+        {
+          name: "称号图鉴",
+          iconUrl: Cpp.path + "/image/symbolic/places/user-bookmarks-symbolic.svg",
+          popup: true,
+          qml: { uri: "Fk.Pages.Lobby", name: "TitleGalleryPage" }
         },
         {
           name: "About",
           iconUrl: Cpp.path + "/image/symbolic/actions/help-about-symbolic.svg",
-          qml: {
-            uri: "Fk.Pages.Common",
-            name: "About",
-          }
+          qml: { uri: "Fk.Pages.Common", name: "About" }
         },
       ],
-    })
+    });
 
-    for (const v of customPagesSpecs) {
-      morePagesModel.append({
-        pkname: v.name,
-        pages: v.pages,
-      });
+    const groups = [
+      ["Default Settings", ["About", "Replay", "Settings", "Skin Settings"]],
+      ["standard", ["Generals Overview", "Cards Overview", "Modes Overview"]],
+      ["Personal Settings", ["Ban List", "Card Ban List", "称号图鉴", "Skin Gallery", "player_achievements_page"]],
+    ];
+    const entries = new Map();
+    const other = [];
+    for (const spec of customPagesSpecs) {
+      const pages = [];
+      for (const page of spec.pages) {
+        if (groups.some(group => group[1].includes(page.name)) && !entries.has(page.name))
+          entries.set(page.name, page);
+        else
+          pages.push(page);
+      }
+      if (pages.length) other.push({ pkname: spec.name, pages });
     }
+    for (const [pkname, names] of groups) {
+      const pages = names.filter(name => entries.has(name)).map(name => entries.get(name));
+      if (pages.length) morePagesModel.append({ pkname, pages });
+    }
+    for (const section of other) morePagesModel.append(section);
     rearrangePreferred();
 
     Db.tryInitModeSettings();

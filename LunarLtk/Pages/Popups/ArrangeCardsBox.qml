@@ -168,6 +168,9 @@ GraphicsBox {
   }
 
   function updateCardDragging(card) {
+    draggingToArea = -1;
+    draggingToIndex = -1;
+    draggingNeedReplace = false;
     const toAreaIdx = findTargetArea(card);
     if (toAreaIdx === -1) return;
 
@@ -239,7 +242,7 @@ GraphicsBox {
           card.z = 999;
           card.opacity = 0.8;
           // 替换牌时，给原始位置留下空位
-          if (draggingNeedReplace) b++;
+          if (draggingNeedReplace || (areaIdx === 0 && !root.dataModel.freeArrange)) b++;
           continue;
         }
 

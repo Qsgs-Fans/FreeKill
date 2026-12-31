@@ -1,40 +1,33 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import QtQuick.Controls
+import Fk
 
 ScrollBar {
   id: root
-  width: active ? 10 : 6
-  anchors.right: parent.right
+  width: 8
+  anchors.right: parent ? parent.right : undefined
   hoverEnabled: true
   active: hovered || pressed
   orientation: Qt.Vertical
   policy: ScrollBar.AsNeeded
-  Behavior on width {
-    NumberAnimation { duration: 200 }
-  }
 
-  property color scrollBarColor: "#808080"
+  property color scrollBarColor: Qt.alpha(Config.surfaceTextColor, Config.darkMode ? 0.28 : 0.20)
 
   contentItem: Rectangle {
     implicitWidth: 6
-    implicitHeight: 100
-    radius: width / 2
-    color: root.pressed ? Qt.darker(root.scrollBarColor, 1.2)
-    : root.hovered ? Qt.darker(root.scrollBarColor, 1.1)
-    : root.scrollBarColor
-    opacity: root.active ? 0.8 : 0.0
+    implicitHeight: 64
+    radius: 3
+    color: root.pressed ? Qt.alpha(Config.surfaceTextColor, 0.42)
+         : (root.hovered ? Qt.alpha(Config.surfaceTextColor, 0.34) : root.scrollBarColor)
+    opacity: (root.policy === ScrollBar.AlwaysOn || root.active || root.size < 1.0) ? (root.active ? 1.0 : 0.55) : 0.0
 
     Behavior on opacity {
-      OpacityAnimator { duration: 200 }
+      OpacityAnimator { duration: 160 }
     }
   }
 
-  background: Rectangle {
+  background: Item {
     implicitWidth: 8
-    color: "#E6E6E6"
-    opacity: root.active ? 0.8 : 0.0
-    Behavior on opacity {
-      OpacityAnimator { duration: 200 }
-    }
   }
 }

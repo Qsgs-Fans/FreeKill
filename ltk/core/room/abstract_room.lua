@@ -8,6 +8,7 @@ local RoomBase = require "core.roombase"
 ---@field public card_marks table<integer, any> @ 用来存实体卡的card.mark
 ---@field public disabled_packs string[] @ 未开启的扩展包名（是小包名，不是大包名）
 ---@field public disabled_generals string[] @ 未开启的武将
+---@field public disabled_cards string[] @ 房间禁用的完整牌名
 local AbstractRoom = RoomBase:subclass("AbstractRoom")
 
 -- 此为勾式的手写泛型. 本意是extends RoomBase<Player>
@@ -69,14 +70,14 @@ end
 
 --- 在判定或使用流程中，将使用或判定牌应用锁视转化，并返回转化后的牌
 ---@param id integer @ 牌id
----@param player Player @ 使用者或判定角色
----@param judgeEvent boolean? @ 是否为判定事件
+---@param player? Player @ 使用者或判定角色
+---@param judgeEvent? boolean @ 是否为判定事件
 ---@return Card @ 返回应用锁视后的牌
 function AbstractRoom:filterCard(id, player, judgeEvent)
   local card = Fk:getCardById(id, true)
   local filters = self.status_skills[FilterSkill] or Util.DummyTable---@type FilterSkill[]
 
-  if #filters == 0 then
+  if #filters == 0 or player == nil then
     self.filtered_cards[id] = nil
     return card
   end

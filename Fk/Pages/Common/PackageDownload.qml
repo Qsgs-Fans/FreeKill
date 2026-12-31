@@ -12,6 +12,10 @@ W.PageBase {
   property bool needRestart: false
   property var hasHandlerModel: []
 
+  property var pendingSummary: null
+  property var urlDownloadList: []
+  property int urlDownloadIndex: 0
+
   function setPackages(summary) {
     const localSummary = JSON.parse(Pacman.getPackSummary());
     packageModel.clear();
@@ -24,9 +28,21 @@ W.PageBase {
 
   property int currentPackageIndex: 0
 
+  function scrollToFirstError() {
+    for (let i = 0; i < packageRepeater.count; i++) {
+      const it = packageRepeater.itemAt(i);
+      if (it && it.hasError) {
+        root.currentPackageIndex = i;
+        packagePage.contentY = i * it.height;
+        return true;
+      }
+    }
+    return false;
+  }
+
   function downloadComplete(sender, data) {
     const item = packageRepeater.itemAt(root.currentPackageIndex);
-    if (!item.hasError) {
+    if (item && !item.hasError) {
       item.subTitle = "<font color='lime'>✓</font> Download Complete.";
     }
 
@@ -45,6 +61,59 @@ W.PageBase {
       }
     }
 
+    // 每下载完一个包就通知刷新列表
+    Mediator.notify(root, "RefreshPackageList", "");
+
+    if (urlDownloadList.length > 0) {
+      if (urlDownloadIndex < urlDownloadList.length) {
+        downloadNextUrl();
+        return;
+      }
+      finishUrlDownload();
+      return;
+    }
+
+    scrollToFirstError();
+    if (hasHandlerModel.length > 0) {
+      repairButton.visible = true;
+    }
+    backButton.visible = true;
+  }
+
+  function downloadNextUrl() {
+    if (urlDownloadIndex >= urlDownloadList.length) return;
+    const entry = urlDownloadList[urlDownloadIndex];
+
+    let item = null;
+    for (let i = 0; i < packageRepeater.count; i++) {
+      const it = packageRepeater.itemAt(i);
+      if (it.myName === entry.name) {
+        item = it;
+        root.currentPackageIndex = i;
+        packagePage.contentY = i * it.height;
+        break;
+      }
+    }
+    urlDownloadIndex++;
+
+    if (entry.oldHash && entry.oldHash !== "(nil)") {
+      if (item) {
+        item.subTitle = "扩展包已存在，跳过。";
+      }
+      Mediator.notify(root, "RefreshPackageList", "");
+      if (urlDownloadIndex < urlDownloadList.length) {
+        downloadNextUrl();
+      } else {
+        finishUrlDownload();
+      }
+      return;
+    }
+
+    Pacman.downloadNewPack(entry.url, true);
+  }
+
+  function finishUrlDownload() {
+    scrollToFirstError();
     if (hasHandlerModel.length > 0) {
       repairButton.visible = true;
     }
@@ -75,6 +144,16 @@ W.PageBase {
       [item.errorMsg, item.errorHandler] = fastRepair(msg);
       if (item.errorHandler !== null) {
         root.hasHandlerModel.push(root.currentPackageIndex);
+      }
+    }
+
+    // 通过链接下载出错后继续处理下一个包
+    if (urlDownloadList.length > 0) {
+      Mediator.notify(root, "RefreshPackageList", "");
+      if (urlDownloadIndex < urlDownloadList.length) {
+        downloadNextUrl();
+      } else {
+        finishUrlDownload();
       }
     }
   }
@@ -224,6 +303,13 @@ W.PageBase {
     addCallback(Command.SetDownloadingPackage, setDownloadingPackage);
     addCallback(Command.PackageDownloadError, setDownloadError);
     addCallback(Command.PackageTransferProgress, showTransferProgress);
+
+    if (pendingSummary) {
+      setPackages(pendingSummary);
+      urlDownloadList = pendingSummary.slice();
+      urlDownloadIndex = 0;
+      downloadNextUrl();
+    }
   }
 
   function fastRepair(errorMsg) {

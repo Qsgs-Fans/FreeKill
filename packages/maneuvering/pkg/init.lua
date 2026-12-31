@@ -29,6 +29,7 @@ local analeptic = fk.CreateCard{
   name = "analeptic",
   type = Card.TypeBasic,
   skill = "analeptic_skill",
+  is_recover_card = true,
 }
 
 local iron_chain = fk.CreateCard{

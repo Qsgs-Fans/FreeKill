@@ -75,7 +75,7 @@ function AIGameLogic:setPlayerProperty(player, key, value)
   if key == "hp" then
     benefit = (value - orig) * 200
   elseif key == "shield" then
-    benefit = (value - orig) * 150
+    benefit = (value - orig) * 180
   elseif key == "chained" then
     benefit = value and -80 or 80
   elseif key == "faceup" then
@@ -272,6 +272,23 @@ function AIGameLogic:damage(damageData)
   return not Damage:new(self, data):getBenefit()
 end
 
+---@param damageData DamageDataSpec
+---@param num integer 伤害值改变量
+function AIGameLogic:changeDamage(damageData, num)
+  if damageData.damage < 1 or damageData.prevented then
+    return 0
+  end
+  self:setPlayerProperty(damageData.to, "hp", damageData.to.hp - num)
+end
+
+---@param damageData DamageDataSpec
+function AIGameLogic:preventDamage(damageData)
+  if damageData.damage < 1 or damageData.prevented then
+    return 0
+  end
+  self:setPlayerProperty(damageData.to, "hp", damageData.to.hp + damageData.damage)
+end
+
 local LoseHp = AIGameEvent:subclass("AIGameEvent.LoseHp")
 function LoseHp:exec()
   local data = self.data
@@ -348,6 +365,23 @@ end
 function AIGameLogic:recover(recoverDataSpec)
   local recoverData = RecoverData:new(recoverDataSpec)
   return not Recover:new(self, recoverData):getBenefit()
+end
+
+---@param recoverData RecoverDataSpec
+---@param num integer 回复值改变量
+function AIGameLogic:changeRecover(recoverData, num)
+  if recoverData.num < 1 or recoverData.prevented then
+    return 0
+  end
+  self:setPlayerProperty(recoverData.who, "hp", math.min(recoverData.who.maxHp, recoverData.who.hp + recoverData.num + num))
+end
+
+---@param recoverData RecoverDataSpec
+function AIGameLogic:preventRecover(recoverData)
+  if recoverData.num < 1 or recoverData.prevented then
+    return 0
+  end
+  self:setPlayerProperty(recoverData.who, "hp", recoverData.who.hp - recoverData.num)
 end
 
 -- skill.lua
@@ -626,7 +660,7 @@ function Judge:exec()
   local logic = self.logic
   local who = data.who
 
-  -- data.isJudgeEvent = true
+  data.isJudgeEvent = true
   logic:trigger(fk.StartJudge, who, data)
   data.card = data.card or Fk:getCardById(self.ai.room.draw_pile[1] or 1)
 
@@ -647,6 +681,185 @@ function AIGameLogic:judge(data)
   return Judge:new(self, JudgeData:new(data)):getBenefit()
 end
 
--- 暂时不模拟改判。
+-- pindian.lua
+local Pindian = AIGameEvent:subclass("AIGameEvent.Pindian")
+function Pindian:exec()
+  local data = self.data
+  local room = self.room
+  local logic = self.logic
+  local from = data.from
+  local results = data.results
+  for _, to in pairs(data.tos) do
+    results[to] = results[to] or {}
+  end
+
+  logic:trigger(fk.StartPindian, from, data)
+
+
+  ---@type ServerPlayer[]
+  local targets = {}
+  local moveInfos = {} ---@type MoveInfo[]
+  if data.fromCard then
+    local cid = data.fromCard:getEffectiveId()
+    if cid and Fk:currentRoom():getCardArea(cid) ~= Card.Processing and
+      not table.find(moveInfos, function (info)
+        return table.contains(info.ids, cid)
+      end) then
+      table.insert(moveInfos, {
+        ids = { cid },
+        from = room:getCardOwner(cid),
+        toArea = Card.Processing,
+        moveReason = fk.ReasonPindian,
+        skillName = data.reason,
+        moveVisible = true,
+      })
+    end
+  elseif not from:isKongcheng() then
+    table.insert(targets, from)
+  end
+  for _, to in ipairs(data.tos) do
+    if results[to] and results[to].toCard then
+      local cid = results[to].toCard:getEffectiveId()
+      if cid and Fk:currentRoom():getCardArea(cid) ~= Card.Processing and
+        not table.find(moveInfos, function (info)
+          return table.contains(info.ids, cid)
+        end) then
+        table.insert(moveInfos, {
+          ids = { cid },
+          from = room:getCardOwner(cid),
+          toArea = Card.Processing,
+          moveReason = fk.ReasonPindian,
+          skillName = data.reason,
+          moveVisible = true,
+        })
+      end
+    elseif not to:isKongcheng() then
+      table.insert(targets, to)
+    end
+  end
+
+  if #targets ~= 0 then
+    for _, to in ipairs(targets) do
+      local card = Fk:getCardById(table.random(to:getCardIds("h")))
+
+      if to == from then
+        data.fromCard = card
+      else
+        data.results[to].toCard = card
+      end
+
+      if not table.find(moveInfos, function (info)
+        return table.contains(info.ids, card:getEffectiveId())
+      end) then
+        table.insert(moveInfos, {
+          ids = { card:getEffectiveId() },
+          from = to,
+          toArea = Card.Processing,
+          moveReason = fk.ReasonPindian,
+          skillName = data.reason,
+          moveVisible = true,
+        })
+      end
+    end
+  end
+
+  logic:trigger(fk.PindianCardsDisplaying, nil, data)
+
+  if #moveInfos > 0 then
+    room:moveCards(table.unpack(moveInfos))
+  end
+
+  logic:trigger(fk.PindianCardsDisplayed, nil, data)
+
+  for _, to in ipairs(data.tos) do
+    local result = data.results[to]
+    local fromCard, toCard = data.fromCard, result.toCard
+    if fromCard and toCard then
+      if fromCard.number > toCard.number then
+        result.winner = from
+      elseif fromCard.number < toCard.number then
+        result.winner = to
+      end
+
+      local singlePindianData = {
+        from = from,
+        to = to,
+        fromCard = data.fromCard,
+        toCard = result.toCard,
+        winner = result.winner,
+        reason = data.reason,
+      }
+      logic:trigger(fk.PindianResultConfirmed, nil, singlePindianData)
+    end
+  end
+
+  logic:trigger(fk.PindianFinished, from, data)
+end
+
+---@param data PindianDataSpec
+function AIGameLogic:pindian(data)
+  return Pindian:new(self, PindianData:new(data)):getBenefit()
+end
+
+
+-- misc
+
+---@class AIGameEvent.TurnOver : AIGameEvent
+---@field public data table
+local TurnOver = AIGameEvent:subclass("AIGameEvent.SimpleChangeEvent")
+
+--- 翻面
+---@param player ServerPlayer 被翻面的玩家
+---@param data? table
+function AIGameLogic:turnOver(player, data)
+  local logic = self.logic
+  if data == nil then
+    data = {
+      who = player,
+      reason = "game_rule",
+    }
+  end
+  logic:trigger(fk.BeforeTurnOver, player, data)
+  if data.prevented then return end
+  logic:setPlayerProperty(player, "faceup", not player.faceup)
+  logic:trigger(fk.TurnedOver, player, data)
+  return true
+end
+
+---@class AIGameEvent.Chain : AIGameEvent
+---@field public data table
+local Chain = AIGameEvent:subclass("AIGameEvent.SimpleChangeEvent")
+
+--- 设置连环状态
+---@param player ServerPlayer 被改变状态的玩家
+---@param chained boolean @ true为横置，false为重置
+---@param data any? @ 额外数据
+function AIGameLogic:setChainState(player, chained, data)
+  local logic = self.logic
+  if (player.chained and chained) or (not player.chained and not chained) then return end
+  if data == nil then
+    data = {
+      who = player,
+      reason = "game_rule",
+    }
+  end
+  logic:trigger(fk.BeforeChainStateChange, player, data)
+  if data.prevented then return end
+  logic:setPlayerProperty(player, "chained", chained)
+  logic:trigger(fk.ChainStateChanged, player, data)
+end
+
+--- 复原武将牌（翻至正面、解除连环状态）
+---@param player ServerPlayer 被改变状态的玩家
+function AIGameLogic:reset(player)
+  if player.faceup and not player.chained then return end
+  local logic = self.logic
+  if player.chained then
+    logic:setPlayerProperty(player, "chained", false)
+  end
+  if not player.faceup then
+    logic:setPlayerProperty(player, "faceup", true)
+  end
+end
 
 return AIGameLogic, AIGameEvent

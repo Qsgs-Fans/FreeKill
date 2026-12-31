@@ -14,180 +14,267 @@ W.PageBase {
 
   property var fullPackageList: []
 
-  ToolBar {
-    id: bar
-    width: parent.width
+  ColumnLayout {
+    anchors.fill: parent
+    anchors.margins: 16
+    spacing: 12
+
     RowLayout {
-      anchors.fill: parent
-      ToolButton {
-        icon.source: AppPath + "/image/modmaker/back"
-        onClicked: App.quitPage();
+      Layout.fillWidth: true
+      spacing: 12
+      PackageHeader {
+        id: header
+        title: qsTr("Package Manager")
+        placeholder: "搜索扩展包"
+        onQueryChanged: root.filterPackageList()
+        onBackRequested: App.quitPage()
       }
-      Label {
-        text: qsTr("Package Manager")
-        horizontalAlignment: Qt.AlignHCenter
-        Layout.fillWidth: true
-      }
-      TextField {
-        id: searchField
-        placeholderText: qsTr("Search package...")
-        Layout.preferredWidth: 220
-        clip: true
-        onTextChanged: filterPackageList()
-      }
-      ToolButton {
-        icon.source: AppPath + "/image/modmaker/menu"
+      W.MButton {
+        id: actions
+        variant: "ghost"
+        iconName: "more"
+        text: "批量操作"
         onClicked: menu.open()
 
-        Menu {
+        Popup {
           id: menu
-          y: bar.height
-
-          MenuItem {
-            text: qsTr("Enable All")
-            onTriggered: {
-              // 先同步 fullPackageList（作为搜索/过滤的数据源）
-              for (let i = 0; i < fullPackageList.length; i++)
-                fullPackageList[i].enabled = "1";
-              // 再逐条更新 packageModel（保留 contentY 不跳回顶部）
-              for (let i = 0; i < packageModel.count; i++) {
-                const name = packageModel.get(i).pkgName;
-                Pacman.enablePack(name);
-                packageModel.setProperty(i, "pkgEnabled", "1");
-              }
-            }
+          x: actions.width - width
+          y: actions.height + 4
+          padding: 6
+          modal: true
+          background: Rectangle {
+            radius: 12
+            color: Config.surfaceColor
+            border.color: Config.outlineVariantColor
           }
-          MenuItem {
-            text: qsTr("Disable All")
-            onTriggered: {
-              for (let i = 0; i < fullPackageList.length; i++)
-                fullPackageList[i].enabled = "0";
-              for (let i = 0; i < packageModel.count; i++) {
-                const name = packageModel.get(i).pkgName;
-                Pacman.disablePack(name);
-                packageModel.setProperty(i, "pkgEnabled", "0");
-              }
+          contentItem: ColumnLayout {
+            spacing: 2
+            W.MButton {
+              Layout.fillWidth: true
+              variant: "ghost"
+              iconName: "check"
+              text: qsTr("Enable All")
+              onClicked: { menu.close(); root.setListedEnabled(true); }
             }
-          }
-          MenuItem {
-            text: qsTr("Upgrade All")
-            onTriggered: {
-              // 逐包调用已有的 upgradePackByName（它内部只改单条，保留 contentY）
-              for (let i = 0; i < packageModel.count; i++) {
-                upgradePackByName(packageModel.get(i).pkgName);
+            W.MButton {
+              Layout.fillWidth: true
+              variant: "ghost"
+              iconName: "ban"
+              text: qsTr("Disable All")
+              onClicked: { menu.close(); root.setListedEnabled(false); }
+            }
+            W.MButton {
+              Layout.fillWidth: true
+              variant: "ghost"
+              iconName: "refresh"
+              text: qsTr("Upgrade All")
+              onClicked: {
+                menu.close();
+                for (let i = 0; i < packageModel.count; ++i)
+                  root.upgradePackByName(packageModel.get(i).pkgName);
               }
             }
           }
         }
       }
     }
-  }
 
-  Rectangle {
-    width: parent.width
-    height: parent.height - bar.height - urlInstaller.height
-    anchors.top: bar.bottom
-    color: Config.surfaceColor
-    opacity: 0.75
-    clip: true
+    Rectangle {
+      Layout.fillWidth: true
+      Layout.fillHeight: true
+      radius: 14
+      color: Config.surfaceColor
+      border.color: Config.outlineVariantColor
 
-    ListView {
-      id: packageList
-      clip: true
-      anchors.fill: parent
-      model: ListModel {
-        id: packageModel
-      }
-      delegate: ItemDelegate {
-        width: root.width
-        height: 64
+      ListView {
+        id: packageList
+        anchors.fill: parent
+        anchors.margins: 10
+        clip: true
+        model: ListModel { id: packageModel }
+        ScrollBar.vertical: W.CommonScrollBar {}
 
-        ColumnLayout {
-          anchors.fill: parent
-          anchors.margins: 8
-          Text {
-            text: "<b>" + pkgName + "</b> (" + pkgVersion + ")"
-            font.pixelSize: 18
-            textFormat: Text.RichText
-            color: pkgEnabled === "1" ? Config.inkColor : Config.mutedColor
-          }
-          Text {
-            text: pkgURL
-            color: pkgEnabled === "1" ? Config.inkColor : Config.mutedColor
-          }
+        Text {
+          visible: packageList.count === 0
+          anchors.centerIn: parent
+          text: header.query.trim() ? "未找到匹配的扩展包" : "尚未安装扩展包"
+          font.family: Config.fontBody
+          font.pixelSize: Config.uiFontSize(13)
+          color: Config.surfaceFaintTextColor
         }
 
-        Button {
-          id: enableBtn
-          text: pkgEnabled === "0" ? qsTr("Enable") : qsTr("Disable")
-          anchors.right: upgradeBtn.left
-          anchors.rightMargin: 8
-          onClicked: {
-            if (pkgEnabled === "0") {
-              Pacman.enablePack(pkgName);
-              syncPackStatus(pkgName, "1");
-            } else {
-              Pacman.disablePack(pkgName);
-              syncPackStatus(pkgName, "0");
+        delegate: Rectangle {
+          id: packRow
+          required property string pkgName
+          required property string pkgURL
+          required property string pkgVersion
+          required property string pkgEnabled
+          readonly property bool active: pkgEnabled === "1"
+          width: packageList.width - 8
+          height: Math.max(68, 24 + details.implicitHeight)
+          radius: 10
+          color: hover.hovered ? Config.surface2Color : "transparent"
+          HoverHandler { id: hover }
+
+          Rectangle {
+            anchors.bottom: parent.bottom
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: parent.width - 24
+            height: 1
+            color: Config.outlineVariantColor
+          }
+
+          RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 12
+            anchors.rightMargin: 12
+            spacing: 12
+
+            Rectangle {
+              implicitWidth: 38
+              implicitHeight: 38
+              color: packRow.active ? Config.primaryContainerColor : Config.surface2Color
+              radius: 10
+              W.UiIcon {
+                anchors.centerIn: parent
+                name: "box"
+                size: 20
+                iconColor: packRow.active ? Config.primaryColor : Config.surfaceFaintTextColor
+              }
+            }
+
+            ColumnLayout {
+              id: details
+              clip: true
+              Layout.fillWidth: true
+              Layout.minimumWidth: 0
+              spacing: 4
+              RowLayout {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                spacing: 10
+                Text {
+                  Layout.fillWidth: true
+                  Layout.minimumWidth: 0
+                  text: packRow.pkgName
+                  textFormat: Text.PlainText
+                  font.family: Config.fontBody
+                  font.pixelSize: Config.uiFontSize(15)
+                  font.weight: Font.DemiBold
+                  color: packRow.active ? Config.surfaceTextColor : Config.surfaceVarTextColor
+                  wrapMode: Text.WrapAnywhere
+                }
+                W.MTag {
+                  visible: packRow.pkgVersion !== ""
+                  Layout.alignment: Qt.AlignTop
+                  text: packRow.pkgVersion
+                  mono: true
+                  tone: "mute"
+                }
+              }
+              Text {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                text: packRow.pkgURL
+                textFormat: Text.PlainText
+                font.family: Config.fontBody
+                font.pixelSize: Config.uiFontSize(12)
+                color: Config.surfaceFaintTextColor
+                elide: Text.ElideMiddle
+              }
+              TapHandler {
+                enabled: packRow.pkgURL !== ""
+                onTapped: {
+                  Backend.copyToClipboard(packRow.pkgURL);
+                  App.showToast(qsTr("Copied %1.").arg(packRow.pkgURL));
+                }
+              }
+            }
+
+            W.MButton {
+              size: "sm"
+              variant: packRow.active ? "ghost" : "tonal"
+              iconName: packRow.active ? "ban" : "check"
+              text: packRow.active ? qsTr("Disable") : qsTr("Enable")
+              onClicked: root.setPackEnabled(packRow.pkgName, !packRow.active)
+            }
+            W.MButton {
+              size: "sm"
+              variant: "ghost"
+              iconName: "refresh"
+              text: qsTr("Upgrade")
+              onClicked: root.upgradePackByName(packRow.pkgName)
+            }
+            W.MButton {
+              size: "sm"
+              variant: "danger"
+              iconName: "trash"
+              text: qsTr("Remove")
+              onClicked: {
+                Pacman.removePack(packRow.pkgName);
+                root.removeFromFullList(packRow.pkgName);
+              }
             }
           }
         }
-
-        Button {
-          id: upgradeBtn
-          text: qsTr("Upgrade")
-          anchors.right: delBtn.left
-          anchors.rightMargin: 8
-          onClicked: {
-            upgradePackByName(pkgName);
-          }
-        }
-
-        Button {
-          id: delBtn
-          text: qsTr("Remove")
-          anchors.right: parent.right
-          anchors.rightMargin: 8
-          onClicked: {
-            Pacman.removePack(pkgName);
-            removeFromFullList(pkgName);
-          }
-        }
-
-        onClicked: {
-          Backend.copyToClipboard(pkgURL);
-          App.showToast(qsTr("Copied %1.").arg(pkgURL));
-        }
       }
     }
-  }
-
-  Rectangle {
-    id: urlInstaller
-    width: parent.width
-    height: childrenRect.height
-    color: Config.surfaceColor
-    opacity: 0.75
-    anchors.bottom: parent.bottom
 
     RowLayout {
-      width: parent.width
-      TextField {
+      Layout.fillWidth: true
+      spacing: 12
+      W.MTextField {
         id: urlEdit
         Layout.fillWidth: true
-        clip: true
+        Layout.minimumWidth: 0
+        clearable: true
+        placeholderText: "粘贴扩展包仓库地址，多个地址用空格分隔"
       }
-
-      Button {
+      W.MButton {
+        variant: "gold"
+        iconName: "download"
         text: qsTr("Install From URL")
-        enabled: urlEdit.text !== ""
+        enabled: root.parseUrls(urlEdit.text).length > 0
         onClicked: {
-          const url = urlEdit.text;
-          App.setBusy(true);
-          Pacman.downloadNewPack(url, true);
+          const urls = root.parseUrls(urlEdit.text);
+          if (urls.length === 0) return;
+          const summary = urls.map(u => ({ name: root.nameFromUrl(u), url: u, hash: "" }));
+          urlEdit.clear();
+          App.enterNewPage(Qt.createComponent("Fk.Pages.Common", "PackageDownload"), { pendingSummary: summary });
         }
       }
     }
+  }
+
+  function setPackEnabled(name, enabled) {
+    if (enabled) Pacman.enablePack(name);
+    else Pacman.disablePack(name);
+    syncPackStatus(name, enabled ? "1" : "0");
+  }
+
+  function setListedEnabled(enabled) {
+    for (let i = 0; i < packageModel.count; ++i) {
+      const row = packageModel.get(i);
+      if ((row.pkgEnabled === "1") !== enabled)
+        setPackEnabled(row.pkgName, enabled);
+    }
+  }
+
+  // 按空格、逗号、分号、换行符分隔链接并去重
+  function parseUrls(text) {
+    return text.split(/[\s,;]+/).map(s => s.trim()).filter(s => s.length > 0);
+  }
+
+  function nameFromUrl(url) {
+    let u = url;
+    while (u.length > 0 && u.charAt(u.length - 1) === "/") {
+      u = u.substring(0, u.length - 1);
+    }
+    let last = u.substring(u.lastIndexOf("/") + 1);
+    if (last.length > 4 && last.substring(last.length - 4) === ".git") {
+      last = last.substring(0, last.length - 4);
+    }
+    return last;
   }
 
   function updatePackageList() {
@@ -199,15 +286,15 @@ W.PageBase {
 
   function filterPackageList() {
     packageModel.clear();
-    const keyword = searchField.text.trim().toLowerCase();
+    const keyword = header.query.trim().toLowerCase();
     const list = keyword === "" ? fullPackageList : fullPackageList.filter(e => {
       return e.name.toLowerCase().includes(keyword);
     });
     list.forEach(e => packageModel.append({
       pkgName: e.name,
       pkgURL: e.url,
-      pkgVersion: e.hash.substring(0, 8),
-      pkgEnabled: e.enabled
+      pkgVersion: (e.hash || "").substring(0, 8),
+      pkgEnabled: String(e.enabled)
     }));
   }
 
@@ -271,7 +358,7 @@ W.PageBase {
     for (let i = 0; i < packageModel.count; i++) {
       if (packageModel.get(i).pkgName === name) {
         packageModel.setProperty(i, "pkgVersion", newVersion);
-        packageModel.setProperty(i, "pkgEnabled", e.enabled);
+        packageModel.setProperty(i, "pkgEnabled", String(e.enabled));
         break;
       }
     }
@@ -302,8 +389,9 @@ W.PageBase {
 
   Component.onCompleted: {
     updatePackageList();
-  
+
     addCallback(Command.DownloadComplete, downloadComplete);
     addCallback(Command.PackageTransferProgress, showTransferProgress);
+    addCallback("RefreshPackageList", updatePackageList);
   }
 }

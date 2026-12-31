@@ -19,7 +19,14 @@ GraphicsBox {
 
   property var draggingCard: null
 
-  onShown: arrangeCards();
+  scale: opponentList.visible && parent
+      ? Math.min(1, (parent.width - 24) / width, (parent.height - 24) / height) : 1
+
+  onShown: {
+    if (opponentList.visible && parent)
+      y = Math.round((parent.height - height) / 2);
+    arrangeCards();
+  }
 
   Connections {
     target: root.dataModel
@@ -40,6 +47,20 @@ GraphicsBox {
     anchors.fill: parent
     anchors.margins: 40
     anchors.bottomMargin: 20
+
+    Text {
+      id: opponentList
+      readonly property var opponents: root.dataModel.extraData?.opponentGenerals ?? []
+      visible: opponents.length > 0
+      width: generalArea.width
+      bottomPadding: 8
+      text: opponents.length ? Lua.tr("2v2_opponent_pool") + opponents.map(name => Lua.tr(name)).join("、") : ""
+      textFormat: Text.PlainText
+      color: "#f2c6ac"
+      font.pixelSize: 16
+      wrapMode: Text.Wrap
+      horizontalAlignment: Text.AlignHCenter
+    }
 
     Item {
       id: generalArea
@@ -101,11 +122,34 @@ GraphicsBox {
           id: resultList
           model: root.dataModel.choiceNum
 
-          Rectangle {
-            color: "#1D1E19"
-            radius: 3
+          Column {
+            required property int index
             width: 93
-            height: 130
+            spacing: 4
+
+            Rectangle {
+              color: "#1D1E19"
+              radius: 3
+              width: 93
+              height: 130
+            }
+
+            Rectangle {
+              anchors.horizontalCenter: parent.horizontalCenter
+              visible: (root.dataModel.extraData?.seatNumbers?.length ?? 0) === root.dataModel.choiceNum
+              width: 62
+              height: 24
+              radius: 5
+              color: "white"
+
+              Text {
+                anchors.centerIn: parent
+                text: String(root.dataModel.extraData?.seatNumbers?.[index] ?? "") + "号位"
+                color: "#222222"
+                font.pixelSize: 14
+                font.bold: true
+              }
+            }
           }
         }
       }
@@ -181,7 +225,7 @@ GraphicsBox {
       }
 
       onRightClicked: {
-        if (Lua.client.getSettings("enableFreeAssign")) {
+        if (!root.dataModel.extraData?.disableFreeAssign && Lua.client.getSettings("enableFreeAssign")) {
           roomScene.showInfoPopup(Qt.createComponent("LunarLtk.Pages.InfoPopups", "FreeAssign"),
             { dataModel: root.dataModel, index: index });
         }

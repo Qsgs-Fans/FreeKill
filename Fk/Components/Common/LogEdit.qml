@@ -45,7 +45,7 @@ ListView {
       selectByMouse: false
       wrapMode: TextEdit.WrapAnywhere
       textFormat: TextEdit.RichText
-      font.pixelSize: 16
+      font.pixelSize: Config.uiFontSize(16)
     }
   }
 

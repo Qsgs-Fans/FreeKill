@@ -16,9 +16,8 @@ GraphicsBox {
   required property ChooseCardsAndChoiceModel dataModel
 
   title.text: dataModel.promptText || Lua.tr("$ChooseCard")
-  // TODO: Adjust the UI design in case there are more than 7 cards
   width: 40 + Math.min(8.5, Math.max(4, dataModel.cards.length)) * 100
-  height: 260
+  height: 320
 
   Component {
     id: cardDelegate
@@ -47,60 +46,55 @@ GraphicsBox {
     }
   }
 
-  Rectangle {
-    id: cardbox
-    anchors.horizontalCenter: parent.horizontalCenter
-    anchors.fill: parent
-    anchors.topMargin: 40
+  ColumnLayout {
+    id: mainLayout
+    anchors.top: root.title.bottom
+    anchors.topMargin: 12
+    anchors.left: parent.left
+    anchors.right: parent.right
+    anchors.bottom: parent.bottom
+    anchors.bottomMargin: 12
     anchors.leftMargin: 15
     anchors.rightMargin: 15
-    anchors.bottomMargin: 50
+    spacing: 10
 
-    color: "#1D1E19"
-    radius: 10
-
-    Flickable {
-      id: flickableContainer
-      ScrollBar.horizontal: ScrollBar {}
-
-      flickableDirection: Flickable.HorizontalFlick
-      anchors.fill: parent
-      anchors.topMargin: 0
-      anchors.leftMargin: 5
-      anchors.rightMargin: 5
-      anchors.bottomMargin: 10
-
-      contentWidth: cardsList.width
-      contentHeight: cardsList.height
+    Rectangle {
+      id: cardbox
+      Layout.fillWidth: true
+      Layout.fillHeight: true
+      Layout.minimumHeight: 200
+      color: "#1D1E19"
+      radius: 10
       clip: true
 
-      ColumnLayout {
-        id: cardsList
-        anchors.top: parent.top
-        anchors.topMargin: 25
+      Flickable {
+        id: flickableContainer
+        anchors.fill: parent
+        anchors.margins: 6
+        ScrollBar.horizontal: ScrollBar {}
+        flickableDirection: Flickable.HorizontalFlick
+        contentWidth: Math.max(cardsList.width, width)
+        contentHeight: Math.max(cardsList.height + 15, height)
+        clip: true
 
         Row {
+          id: cardsList
+          x: Math.max(0, (flickableContainer.width - width) / 2)
+          y: 25
           spacing: 5
           Repeater {
             id: to_select
-            model:root.dataModel.cards
+            model: root.dataModel.cards
             delegate: cardDelegate
           }
         }
       }
     }
-  }
-
-  Item {
-    id: buttonArea
-    anchors.horizontalCenter: parent.horizontalCenter
-    anchors.bottom: parent.bottom
-    anchors.bottomMargin: 10
-    height: 40
 
     Row {
-      anchors.horizontalCenter: parent.horizontalCenter
-      anchors.bottom: parent.bottom
+      id: buttonRow
+      Layout.alignment: Qt.AlignHCenter
+      Layout.preferredHeight: implicitHeight
       spacing: 8
 
       Repeater {
@@ -108,13 +102,11 @@ GraphicsBox {
         model: root.dataModel.choices
 
         MetroButton {
-          Layout.fillWidth: true
           text: Ltk.processPrompt(modelData)
           enabled: {
             const cards = root.dataModel.result.cards;
             return root.dataModel.choiceEnabled(cards, modelData, index);
           }
-
           onClicked: root.dataModel.toggleChoose(modelData);
         }
       }
@@ -122,7 +114,6 @@ GraphicsBox {
       Repeater {
         model: root.dataModel.cancelChoices
         MetroButton {
-          Layout.fillWidth: true
           text: Ltk.processPrompt(modelData)
           enabled: true
           onClicked: {
@@ -154,6 +145,4 @@ GraphicsBox {
       }
     }
   }
-
-
 }

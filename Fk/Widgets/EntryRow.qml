@@ -1,6 +1,7 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
-import Fk
 import QtQuick.Controls
+import Fk
 
 TextField {
   id: root
@@ -9,18 +10,23 @@ TextField {
   property alias value: root.text
 
   placeholderText: title
+  implicitHeight: 38
+  leftPadding: 12
+  rightPadding: 12
+  verticalAlignment: TextInput.AlignVCenter
+  selectByMouse: true
 
-  Rectangle {
-    anchors.fill: parent
-    z: -1
-    implicitHeight: 60
-    //radius: 12
-    color: Config.surfaceColor
+  color: enabled ? Config.surfaceTextColor : Config.disabledTextColor
+  placeholderTextColor: Config.surfaceFaintTextColor
+  selectionColor: Config.primaryContainerColor
+  selectedTextColor: Config.primaryContainerTextColor
+  font.family: Config.fontBody
+  font.pixelSize: Config.uiFontSize(13)
 
-    Rectangle {
-      width: parent.width; height: parent.height
-      x: 2; y: 2; z: -1
-      color: "#3F000000"
-    }
+  background: Rectangle {
+    radius: 8
+    color: root.enabled ? Config.surfaceColor : Config.disabledBgColor
+    border.width: root.activeFocus ? 1.5 : 1
+    border.color: root.activeFocus ? Config.primaryColor : Config.outlineColor
   }
 }

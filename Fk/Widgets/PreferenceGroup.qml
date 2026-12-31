@@ -1,6 +1,7 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
-import Fk
 import QtQuick.Layouts
+import Fk
 
 ColumnLayout {
   id: root
@@ -9,39 +10,32 @@ ColumnLayout {
   property string subTitle
   property Component suffixComponent: null
 
-  spacing: 0
+  spacing: 6
 
   Item {
     id: titleItem
-    Layout.preferredHeight: title ? (subTitle ? 56 : 40) : 8
+    visible: root.title !== ""
+    Layout.fillWidth: true
+    Layout.preferredHeight: root.subTitle !== "" ? 38 : 24
+    Layout.topMargin: 2
+
     ColumnLayout {
-      x: 4
-      anchors.verticalCenter: parent.verticalCenter
-      Text {
-        color: Config.inkColor
+      anchors.fill: parent
+      spacing: 2
+
+      SectionEyebrow {
+        Layout.fillWidth: true
         text: root.title
-        font {
-          pixelSize: 14
-          bold: true
-        }
-        Layout.preferredHeight: 18
-        opacity: enabled ? 1.0 : 0.3
-        horizontalAlignment: Text.AlignHCenter
-        verticalAlignment: Text.AlignVCenter
-        elide: Text.ElideRight
       }
 
       Text {
         text: root.subTitle
-        visible: root.title !== "" && root.subTitle !== ""
-        font {
-          pixelSize: 12
-        }
-        color: Config.mutedColor
-        Layout.preferredHeight: 16
-        opacity: enabled ? 1.0 : 0.3
-        horizontalAlignment: Text.AlignHCenter
-        verticalAlignment: Text.AlignVCenter
+        visible: root.subTitle !== ""
+        color: Config.surfaceFaintTextColor
+        font.family: Config.fontBody
+        font.pixelSize: Config.uiFontSize(12)
+        Layout.fillWidth: true
+        Layout.leftMargin: 11
         elide: Text.ElideRight
       }
     }
@@ -53,8 +47,5 @@ ColumnLayout {
         children[i].Layout.fillWidth = true;
       }
     }
-  }
-
-  Component.onCompleted: {
   }
 }

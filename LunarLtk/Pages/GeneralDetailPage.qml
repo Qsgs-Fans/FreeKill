@@ -1,40 +1,88 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
 
 import Fk
 import Fk.Widgets as W
-
 import LunarLtk
 import LunarLtk.Components
 
-// 神秘bug 在import Fk之前引进这个会把Config单例爆破
-import QtQuick.Controls.FluentWinUI3 as Win
-
+// Archive Photo Layout (762x402 solid Dialog + protruding -2deg 160x224 photo at top-left)
+// Outer canvas: 810x424 (leftMargin: 48, topMargin: 22 for protruding photo)
 Item {
   id: root
+  implicitWidth: 810
+  implicitHeight: 424
 
   property string general: ""
-  property bool canSetAvatar
-  property bool isFavor: {
-    const g = root.general;
-    const fav = Config.favoriteGenerals;
-    return fav.includes(g);
-  }
-  readonly property int audioTextMarginH: 12  // 音频按钮文本水平间距
-  readonly property int audioTextMarginV: 5   // 音频按钮文本垂直间距
+  property var updateGroup: null
+  property bool canSetAvatar: false
+  property bool isFavor: Config.favoriteGenerals.includes(general)
+
+  property int skillCount: 0
+  property int audioCount: 0
+  property var sameGeneralsList: []
+  property var sourceSkillNames: []
+
+  readonly property color cardBgColor: Config.primaryContainerColor
+  readonly property color cardInkColor: Config.darkMode ? Config.surfaceTextColor : "#3B2C0C"
+  readonly property color cardSubColor: Config.darkMode ? Config.surfaceVarTextColor : "#5C4B28"
+  readonly property color cardFaintColor: Config.darkMode ? Config.surfaceFaintTextColor : "#8A7A5E"
+  readonly property color cardSubtleFill: Config.darkMode ? Qt.alpha("#FFFFFF", 0.08) : Qt.alpha("#FFFFFF", 0.58)
+  readonly property color cardSubtleHover: Config.darkMode ? Qt.alpha("#FFFFFF", 0.14) : "#FFFFFF"
+  readonly property color cardSubtleBorder: Config.darkMode ? Qt.alpha("#FFFFFF", 0.14) : Qt.alpha("#3B2C0C", 0.12)
+  readonly property color relatedInk: Config.darkMode ? "#99C3FF" : "#2E639E"
 
   signal changeGeneralDetailInside(string to_general)
 
+  Timer { id: opTimer; interval: 3000 }
+
   onGeneralChanged: {
+    if (!general) return;
     root.updateGeneral();
     isFavor = Config.favoriteGenerals.includes(general);
-    detailSwipeView.currentItem?.item?.update?.()
+    if (detailSwipeView.currentIndex === 5 && Ltk.getSkinNamesByGeneral(general).length === 0) {
+      detailSwipeView.currentIndex = 0;
+    }
+    detailSwipeView.currentItem?.item?.update?.();
   }
 
-  function updateGeneral() {
-    detailGeneralCard.dataModel = Ltk.createGeneralCardModel(general);
+  function countGeneralAudios(gen) {
+    if (!gen) return 0;
+    const data = Ltk.getGeneralDetail(gen);
+    const gdata = Ltk.getGeneralData(gen);
+    const ext = gdata.extension;
+    let total = 0;
+    for (const t of (data.skill || [])) {
+      if (t.name.startsWith('#')) continue;
+      let foundSpec = false;
+      for (let i = 0; i < 64; i++) {
+        if (SkinBank.getAudioRealPath(t.name + "_" + gen + (i !== 0 ? String(i) : ""), ext, "skill")) {
+          foundSpec = true;
+          total++;
+        } else if (i > 0) {
+          break;
+        }
+      }
+      if (!foundSpec) {
+        const sdata = Ltk.getSkillData(t.name);
+        if (sdata) {
+          for (let i = 0; i < 64; i++) {
+            if (SkinBank.getAudioRealPath(t.name + (i !== 0 ? String(i) : ""), sdata.extension, "skill")) {
+              total++;
+            } else if (i > 0) {
+              break;
+            }
+          }
+        }
+      }
+    }
+    if (SkinBank.getAudioRealPath(gen, ext, "win")) total++;
+    if (SkinBank.getAudioRealPath(gen, ext, "death")) total++;
+    return total;
   }
 
   function getSameNameGenerals(name) {
@@ -55,147 +103,365 @@ Item {
     return Array.from(names ?? []);
   }
 
-  Component {
-    id: skillAudioBtn
-    W.ButtonContent {
-      id: skillAudioItem
-      Layout.preferredHeight: skillAudioName.height + skillAudio.height + 2 * audioTextMarginV
-      plainButton: false
-      required property string name
-      required property int idx
-      required property bool specific
+  function updateGeneral() {
+    if (!general) return;
+    detailGeneralCard.dataModel = Ltk.createGeneralCardModel(general);
+    const data = Ltk.getGeneralDetail(general);
+    skillCount = (data.skill || []).filter(s => !s.name.startsWith('#')).length;
+    sameGeneralsList = getSameNameGenerals(general);
+    const key = JSON.stringify(general);
+    const names = Lua.ev(`Fk.generals[${key}] and Fk.generals[${key}]:getSkillNameList(true, true) or {}`);
+    sourceSkillNames = Array.from(names ?? []);
+    Qt.callLater(() => {
+      if (root.general) root.audioCount = root.countGeneralAudios(root.general);
+    });
+  }
 
-      Layout.fillWidth: true
-      contentItem: Column {
-        anchors.fill: parent
-        anchors.leftMargin: audioTextMarginH
-        anchors.rightMargin: audioTextMarginH
-        anchors.topMargin: audioTextMarginV
-        anchors.bottomMargin: audioTextMarginV
-        Text {
-          id: skillAudioName
-          color: Config.inkColor
-          width: parent.width
-          text: {
-            return Lua.tr(skillAudioItem.name) + (skillAudioItem.idx ? " (" + skillAudioItem.idx.toString() + ")"
-              : "");
-          }
-          font.bold: true
-          font.pixelSize: Config.uiFontSize(14)
+  readonly property var navTabs: [
+    { key: "skill", label: Lua.tr("skill"), icon: "spark", count: root.skillCount },
+    { key: "audio", label: Lua.tr("Audio Text"), icon: "volume", count: root.audioCount },
+    { key: "stats", label: "数据", icon: "trophy", count: 0 },
+    { key: "same", label: "同名武将", icon: "users", count: root.sameGeneralsList.length },
+    { key: "source", label: "源码", icon: "code", count: root.sourceSkillNames.length + 1 }
+  ]
+
+  // ==================== 762x402 White Dialog Card ====================
+  Rectangle {
+    id: dialogSurface
+    anchors.fill: parent
+    anchors.leftMargin: 48
+    anchors.topMargin: 22
+    radius: 20
+    color: Config.surfaceColor
+    border.width: 1
+    border.color: Config.outlineVariantColor
+
+    // Top-right more menu button
+    W.MIconButton {
+      id: moreBtn
+      anchors.top: parent.top
+      anchors.right: parent.right
+      anchors.topMargin: -6
+      anchors.rightMargin: 2
+      small: true
+      iconName: "dots"
+      z: 5
+      onClicked: moreMenu.visible ? moreMenu.close() : moreMenu.open()
+
+      background: Rectangle {
+        radius: height / 2
+        color: !moreBtn.enabled ? Config.disabledBgColor
+             : moreBtn.down ? Config.surface3Color
+             : (moreBtn.hovered ? Config.surface2Color : Config.surfaceColor)
+        border.width: 1
+        border.color: moreBtn.hovered || moreBtn.down ? Config.outlineColor : Config.outlineVariantColor
+        Behavior on color { ColorAnimation { duration: 120 } }
+      }
+
+      Menu {
+        id: moreMenu
+        y: moreBtn.height + 4
+        x: moreBtn.width - width
+        width: 176
+        padding: 4
+
+        background: Rectangle {
+          radius: 10
+          color: Config.surfaceColor
+          border.width: 1
+          border.color: Config.outlineVariantColor
         }
-        Text {
-          id: skillAudio
-          color: Config.inkColor
-          width: parent.width
-          text: {
-            const orig = '$' + skillAudioItem.name + (skillAudioItem.specific ? '_' + detailGeneralCard.dataModel.name : "")
-              + (skillAudioItem.idx ? skillAudioItem.idx.toString() : "");
-            const orig_trans = Lua.tr(orig);
 
-            if (orig_trans !== orig) {
-              return orig_trans;
+        MenuItem {
+          id: copyIdItem
+          height: 32
+          contentItem: Text {
+            text: "复制武将 ID (" + root.general + ")"
+            color: Config.surfaceTextColor
+            font.family: Config.fontBody
+            font.pixelSize: Config.uiFontSize(13)
+            elide: Text.ElideRight
+            verticalAlignment: Text.AlignVCenter
+          }
+          background: Rectangle {
+            radius: 6
+            color: copyIdItem.highlighted ? Config.surface2Color : "transparent"
+          }
+          onTriggered: {
+            Backend.copyToClipboard(root.general);
+            App.showToast("已复制武将 ID：" + root.general);
+          }
+        }
+
+        MenuItem {
+          id: copyNameItem
+          height: 32
+          contentItem: Text {
+            text: "复制武将名称"
+            color: Config.surfaceTextColor
+            font.family: Config.fontBody
+            font.pixelSize: Config.uiFontSize(13)
+            verticalAlignment: Text.AlignVCenter
+          }
+          background: Rectangle {
+            radius: 6
+            color: copyNameItem.highlighted ? Config.surface2Color : "transparent"
+          }
+          onTriggered: {
+            const trName = Lua.tr(root.general);
+            Backend.copyToClipboard(trName);
+            App.showToast("已复制：" + trName);
+          }
+        }
+      }
+    }
+
+    // Left 112px Vertical 5-item Navigation Rail (below protruding photo)
+    Column {
+      id: tabsCol
+      x: 4
+      y: 210
+      width: 112
+      spacing: 2
+
+      Repeater {
+        model: root.navTabs
+        delegate: Rectangle {
+          id: navTab
+          required property int index
+          required property var modelData
+          width: tabsCol.width
+          height: 35
+          radius: 12
+          readonly property bool active: detailSwipeView.currentIndex === index
+          color: active ? Config.primaryContainerColor
+               : (tabHover.hovered ? Qt.alpha(Config.surfaceTextColor, 0.05) : "transparent")
+
+          HoverHandler { id: tabHover }
+          W.TapHandler { onTapped: detailSwipeView.currentIndex = navTab.index }
+
+          RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 8
+            anchors.rightMargin: 6
+            spacing: 4
+
+            W.UiIcon {
+              name: navTab.modelData.icon
+              size: 15
+              iconColor: navTab.active ? Config.primaryColor : Config.surfaceFaintTextColor
             }
 
-            return "";
-          }
-          wrapMode: Text.WordWrap
-        }
-      }
-
-      onClicked: {
-        const skill = skillAudioItem.name;
-        const general = skillAudioItem.specific ? detailGeneralCard.dataModel.name : null;
-        let extension;
-        let path;
-        let dat;
-
-        // try main general
-        if (general) {
-          dat = Ltk.getGeneralData(general);
-          extension = dat.extension;
-          path = SkinBank.getAudio(skill + "_" + general, extension, "skill");
-          //path = "./packages/" + extension + "/audio/skill/" + skill + "_" + general;
-          if (path !== undefined) {
-            Backend.playSound(path, skillAudioItem.idx);
-            return;
-          }
-        }
-
-        // finally normal skill
-        dat = Ltk.getSkillData(skill);
-        extension = dat.extension;
-        path = SkinBank.getAudio(skill, extension, "skill");
-        Backend.playSound(path, skillAudioItem.idx);
-      }
-
-      onPressAndHold: {
-        Backend.copyToClipboard('$' + skillAudioItem.name + ':' + (skillAudioItem.idx ? skillAudioItem.idx.toString() : "")
-          + (skillAudioItem.specific ? ':' + detailGeneralCard.dataModel.name : ""));
-        App.showToast(Lua.tr("Audio Code Copy Success"));
-      }
-
-      ToolButton {
-        anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
-        Layout.preferredWidth: 32
-        Layout.preferredHeight: 32
-        visible: parent.hovered
-        text: "⋮"
-        onClicked: {
-          if (skillAudioMenu.visible){
-            skillAudioMenu.close();
-          } else {
-            skillAudioMenu.open();
-          }
-        }
-        Menu {
-          id: skillAudioMenu
-          MenuItem {
-            text: Lua.tr("Copy Audio Code")
-            onTriggered: {
-              Backend.copyToClipboard('$' + skillAudioItem.name + ':' + (skillAudioItem.idx ? skillAudioItem.idx.toString() : "")
-                + (skillAudioItem.specific ? ':' + detailGeneralCard.dataModel.name : ""));
-              App.showToast(Lua.tr("Audio Code Copy Success"));
+            Text {
+              Layout.fillWidth: true
+              text: navTab.modelData.label
+              fontSizeMode: Text.HorizontalFit
+              minimumPixelSize: 12
+              color: navTab.active ? Config.primaryContainerTextColor : Config.surfaceVarTextColor
+              font.family: Config.fontBody
+              font.pixelSize: Config.uiFontSize(13)
+              font.weight: navTab.active ? Font.Bold : Font.Medium
+              elide: Text.ElideRight
             }
-          }
-          MenuItem {
-            text: Lua.tr("Copy Audio Text")
-            onTriggered: {
-              Backend.copyToClipboard(Lua.tr('$' + skillAudioItem.name + (skillAudioItem.specific ? '_' + detailGeneralCard.dataModel.name : "")
-              + (skillAudioItem.idx ? skillAudioItem.idx.toString() : "")));
-              App.showToast(Lua.tr("Audio Text Copy Success"));
+
+            Text {
+              visible: navTab.modelData.count > 0
+              text: String(navTab.modelData.count)
+              color: navTab.active ? Config.primaryColor : Config.surfaceFaintTextColor
+              font.family: Config.fontMono
+              font.pixelSize: 11
+              font.weight: Font.Medium
             }
           }
         }
       }
     }
+
+    // Right Primary-Container Content Card (#F1E3C4 in 月金 Light / primaryContainerColor)
+    Rectangle {
+      id: contentCard
+      anchors.left: tabsCol.right
+      anchors.leftMargin: 8
+      anchors.right: parent.right
+      anchors.rightMargin: 16
+      anchors.top: parent.top
+      anchors.topMargin: 16
+      anchors.bottom: bottomActions.top
+      anchors.bottomMargin: 10
+      radius: 14
+      color: root.cardBgColor
+      clip: true
+
+      SwipeView {
+        id: detailSwipeView
+        anchors.fill: parent
+        anchors.leftMargin: 20
+        anchors.rightMargin: 14
+        anchors.topMargin: 16
+        anchors.bottomMargin: 12
+        interactive: false
+        currentIndex: 0
+        clip: true
+
+        Loader { active: SwipeView.isCurrentItem; sourceComponent: skillTextComponent }
+        Loader { active: SwipeView.isCurrentItem; sourceComponent: skillAudioComponent }
+        Loader { active: SwipeView.isCurrentItem; sourceComponent: statisticsComponent }
+        Loader { active: SwipeView.isCurrentItem; sourceComponent: sameGeneralsComponent }
+        Loader { active: SwipeView.isCurrentItem; sourceComponent: sourceCodeComponent }
+        Loader { active: SwipeView.isCurrentItem; sourceComponent: checkSkinsComponent }
+      }
+    }
+
+    // Bottom-Right 3 Action Pills (查看皮肤 / 设为关注 / 设为头像)
+    RowLayout {
+      id: bottomActions
+      anchors.left: contentCard.left
+      anchors.right: contentCard.right
+      anchors.bottom: parent.bottom
+      anchors.bottomMargin: 12
+      height: 32
+      spacing: 10
+
+      Item { Layout.fillWidth: true }
+
+      // 1. Text Pill: 查看皮肤 / 返回技能
+      AbstractButton {
+        id: skinPill
+        visible: Ltk.getSkinNamesByGeneral(root.general).length > 0
+        hoverEnabled: true
+        implicitHeight: 32
+        horizontalPadding: 12
+        implicitWidth: skinPillRow.implicitWidth + 24
+        onClicked: detailSwipeView.currentIndex = (detailSwipeView.currentIndex === 5 ? 0 : 5)
+
+        contentItem: RowLayout {
+          id: skinPillRow
+          spacing: 6
+          W.UiIcon {
+            name: detailSwipeView.currentIndex === 5 ? "arrowLeft" : "image"
+            size: 15
+            iconColor: Config.primaryColor
+          }
+          Text {
+            text: detailSwipeView.currentIndex === 5 ? "返回详情" : Lua.tr("Check Skins")
+            color: Config.primaryColor
+            font.family: Config.fontBody
+            font.pixelSize: Config.uiFontSize(13)
+            font.weight: Font.DemiBold
+          }
+        }
+
+        background: Rectangle {
+          radius: 16
+          color: skinPill.hovered ? Config.accentSoftColor : "transparent"
+        }
+      }
+
+      // 2. Outlined Pill: 设为关注 / 取消关注
+      AbstractButton {
+        id: favPill
+        hoverEnabled: true
+        implicitHeight: 32
+        horizontalPadding: 16
+        implicitWidth: favPillRow.implicitWidth + 32
+        onClicked: {
+          const g = root.general;
+          const fav = Config.favoriteGenerals;
+          if (fav.includes(g)) {
+            fav.splice(fav.indexOf(g), 1);
+          } else {
+            fav.push(g);
+          }
+          root.isFavor = fav.includes(g);
+          Config.saveConf();
+        }
+
+        contentItem: RowLayout {
+          id: favPillRow
+          spacing: 6
+          W.UiIcon {
+            name: root.isFavor ? "starFill" : "star"
+            size: 15
+            iconColor: root.isFavor ? Config.primaryColor : Config.surfaceVarTextColor
+          }
+          Text {
+            text: root.isFavor ? Lua.tr("Remove from Favorite") : Lua.tr("Set as Favorite")
+            color: Config.surfaceTextColor
+            font.family: Config.fontBody
+            font.pixelSize: Config.uiFontSize(13)
+            font.weight: Font.Medium
+          }
+        }
+
+        background: Rectangle {
+          radius: 16
+          color: favPill.hovered ? Config.surface2Color : Config.surfaceColor
+          border.width: 1
+          border.color: root.isFavor ? Config.accentLineColor : Config.outlineColor
+        }
+      }
+
+      // 3. Tonal Pill: 设为头像
+      AbstractButton {
+        id: avatarPill
+        visible: root.canSetAvatar
+        enabled: detailGeneralCard.dataModel.name !== "" && !opTimer.running
+                 && Cpp.self.avatar !== detailGeneralCard.dataModel.name
+        hoverEnabled: true
+        implicitHeight: 32
+        horizontalPadding: 16
+        implicitWidth: avaPillRow.implicitWidth + 32
+        onClicked: {
+          App.setBusy(true);
+          opTimer.start();
+          ClientInstance.notifyServer("UpdateAvatar", detailGeneralCard.dataModel.name);
+        }
+
+        contentItem: RowLayout {
+          id: avaPillRow
+          spacing: 6
+          W.UiIcon {
+            name: "user"
+            size: 15
+            iconColor: avatarPill.enabled ? Config.primaryColor : Config.disabledTextColor
+          }
+          Text {
+            text: Cpp.self.avatar === detailGeneralCard.dataModel.name ? "当前头像" : Lua.tr("Set as Avatar")
+            color: avatarPill.enabled ? Config.primaryContainerTextColor : Config.disabledTextColor
+            font.family: Config.fontBody
+            font.pixelSize: Config.uiFontSize(13)
+            font.weight: Font.Bold
+          }
+        }
+
+        background: Rectangle {
+          radius: 16
+          color: !avatarPill.enabled ? Config.disabledBgColor
+               : (avatarPill.hovered ? Qt.darker(Config.primaryContainerColor, 1.05) : Config.primaryContainerColor)
+        }
+      }
+    }
   }
 
-  readonly property int railWidth: Math.max(110, Math.min(124, width * 0.14))
-  readonly property color relatedInk: Config.darkMode ? "#a4d5ff" : "#335673"
-  readonly property var sections: [
-    [Lua.tr("skill"), "actions/view-list"],
-    [Lua.tr("Audio Text"), "status/audio-volume-high"],
-    [Lua.tr("General Statistics Overview"), "categories/applications-science"],
-    [Lua.tr("Other Same Name Generals"), "legacy/system-users"],
-    [Lua.tr("Skill Source Code"), "mimetypes/text-x-generic"]
-  ]
-
-  Timer { id: opTimer; interval: 4000 }
-
-  Rectangle {
-    anchors.fill: parent
-    anchors.leftMargin: 48
-    radius: 20
-    color: Config.surfaceColor
-  }
-
+  // ==================== Top-Left Protruding Archive Photo (160x224, -2deg) ====================
   Item {
     id: photoFrameWrap
-    x: 6; y: 2
-    width: Math.min(root.railWidth + 42, (root.height - 5 * tabs.rowHeight - 24) * 93 / 130)
-    height: width * 130 / 93
+    x: 0
+    y: 0
+    width: 160
+    height: 224
     rotation: -2
+    z: 6
+
+    // Drop shadow behind tilted photo
+    Rectangle {
+      x: 3
+      y: 6
+      width: parent.width
+      height: parent.height
+      radius: 4
+      color: "#3A22180A"
+    }
 
     GeneralCardItem {
       id: detailGeneralCard
@@ -207,372 +473,313 @@ Item {
     }
   }
 
-  Column {
-    id: tabs
-    x: 56; y: photoFrameWrap.height + 15
-    width: root.railWidth
-    readonly property int rowHeight: Math.min(38, Math.floor(root.height / 11.7))
-    Repeater {
-      model: root.sections
-      delegate: ToolButton {
-        id: tab
-        required property int index
-        required property var modelData
-        width: tabs.width
-        height: tabs.rowHeight
-        checked: detailSwipeView.currentIndex === index
-        onClicked: detailSwipeView.currentIndex = index
-        text: modelData[0]
-        icon.source: Cpp.path + "/image/symbolic/" + modelData[1] + "-symbolic.svg"
-        icon.width: 16; icon.height: 16
-        icon.color: checked ? Config.accentColor : Config.mutedColor
-        font.pixelSize: Config.uiFontSize(13)
-        font.bold: checked
-        leftPadding: 10
-        rightPadding: 8
-        background: Rectangle {
-          radius: 9
-          color: tab.checked || tab.hovered || tab.visualFocus ? Config.selectedColor : "transparent"
-          Rectangle {
-            width: 12; height: parent.height; anchors.right: parent.right
-            color: parent.color
-          }
-        }
-      }
-    }
-  }
-
-  component DetailAction: ToolButton {
-    id: action
-    required property string iconKey
-    required property int kind
-    Layout.fillWidth: true
-    Layout.preferredWidth: 148
-    Layout.maximumWidth: 164
-    Layout.minimumWidth: 0
-    Layout.preferredHeight: 34
-    icon.source: Cpp.path + "/image/symbolic/" + iconKey + "-symbolic.svg"
-    icon.width: 16; icon.height: 16
-    icon.color: Config.accentColor
-    font.pixelSize: Config.uiFontSize(14)
-    font.bold: kind === 0
-    opacity: enabled ? 1 : 0.55
-    background: Rectangle {
-      radius: 8
-      color: action.down || action.hovered || action.kind === 0 ? Config.selectedColor : "transparent"
-      border.color: action.visualFocus ? Config.accentColor : action.kind === 1 ? Config.lineColor : "transparent"
-    }
-  }
-
-  RowLayout {
-    anchors { left: content.left; right: content.right; bottom: parent.bottom; bottomMargin: 10 }
-    spacing: 10
-    Item { Layout.fillWidth: true }
-    DetailAction {
-      iconKey: "mimetypes/image-x-generic"
-      kind: 2
-      text: Lua.tr("Check Skins")
-      visible: Ltk.getSkinNamesByGeneral(root.general).length > 0
-
-      onClicked: detailSwipeView.currentIndex = 5
-    }
-    DetailAction {
-      iconKey: root.isFavor ? "status/starred" : "status/non-starred"
-      kind: 1
-      text: root.isFavor ? Lua.tr("Remove from Favorite") : Lua.tr("Set as Favorite")
-      onClicked: {
-        const g = root.general;
-        const fav = Config.favoriteGenerals;
-        root.isFavor = fav.includes(g);
-        if (root.isFavor) {
-          fav.splice(fav.indexOf(g), 1);
-        } else {
-          fav.push(g);
-        }
-        root.isFavor = fav.includes(g);
-      }
-    }
-    DetailAction {
-      iconKey: "status/avatar-default"
-      kind: 0
-      text: Lua.tr("Set as Avatar")
-      visible: root.canSetAvatar
-      enabled: detailGeneralCard.dataModel.name !== "" && !opTimer.running
-      && Cpp.self.avatar !== detailGeneralCard.dataModel.name
-      onClicked: {
-        App.setBusy(true);
-        opTimer.start();
-        ClientInstance.notifyServer(
-          "UpdateAvatar",
-          detailGeneralCard.dataModel.name
-        );
-      }
-    }
-  }
-
+  // ==================== Tab 0: Skills ====================
   Component {
     id: skillTextComponent
 
     Flickable {
       id: skillPane
       clip: true
-      contentHeight: generalText.height
-      TextEdit {
-        id: generalText
-        color: Config.inkColor
-        width: parent.width - 4
-        x: 2
+      contentWidth: width
+      contentHeight: skillCol.implicitHeight + 8
+      ScrollBar.vertical: W.CommonScrollBar {}
 
-        property var savedtext: []
-        function clearSavedText() {
-          savedtext = [];
+      ColumnLayout {
+        id: skillCol
+        width: skillPane.width - 8
+        spacing: 8
+
+        Rectangle {
+          id: updateNoteBox
+          readonly property string description: root.updateGroup?.descriptions?.[root.general] ?? ""
+          visible: description.length > 0
+          Layout.fillWidth: true
+          implicitHeight: updateNoteLbl.implicitHeight + 14
+          radius: 8
+          color: root.cardSubtleFill
+          border.width: 1
+          border.color: root.cardSubtleBorder
+
+          Text {
+            id: updateNoteLbl
+            anchors.fill: parent
+            anchors.margins: 7
+            text: updateNoteBox.visible
+                ? (root.updateGroup.date + "　" + root.updateGroup.label + "　" + updateNoteBox.description) : ""
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            color: Config.primaryColor
+            font.family: Config.fontBody
+            font.pixelSize: Config.uiFontSize(13)
+            font.weight: Font.DemiBold
+          }
         }
-        // Layout.fillWidth: true
-        readOnly: true
-        selectByKeyboard: true
-        selectByMouse: false
-        wrapMode: TextEdit.WordWrap
-        textFormat: TextEdit.RichText
-        font.pixelSize: Config.uiFontSize(16)
-        onLinkActivated: (link) => {
-          if (link === "back") {
-            text = savedtext.pop();
-          } else {
-            savedtext.push(text);
-            text = '<a href="back">' + Lua.tr("Click to back") + '</a><br>' + Lua.tr(link);
+
+        TextEdit {
+          id: generalText
+          Layout.fillWidth: true
+          color: root.cardInkColor
+          property var savedtext: []
+          function clearSavedText() { savedtext = []; }
+          readOnly: true
+          selectByKeyboard: true
+          selectByMouse: false
+          wrapMode: TextEdit.WordWrap
+          textFormat: TextEdit.RichText
+          font.family: Config.fontBody
+          font.pixelSize: Config.uiFontSize(14)
+          onLinkActivated: (link) => {
+            if (link === "back") {
+              text = savedtext.pop();
+            } else {
+              savedtext.push(text);
+              text = '<a href="back">' + Lua.tr("Click to back") + '</a><br>' + Lua.tr(link);
+            }
+          }
+        }
+
+        RowLayout {
+          id: relatedLegend
+          property bool hasRelated: false
+          visible: hasRelated
+          spacing: 6
+
+          Rectangle {
+            width: 6
+            height: 6
+            radius: 3
+            color: root.relatedInk
+          }
+
+          Text {
+            text: "联动技能以蓝色显示"
+            color: root.cardSubColor
+            font.family: Config.fontBody
+            font.pixelSize: Config.uiFontSize(12)
           }
         }
       }
 
       Connections {
         target: Config
-        function onDarkModeChanged() { if (root.general) skillPane.update() }
+        function onDarkModeChanged() { Qt.callLater(skillPane.update); }
+        function onThemeIndexChanged() { Qt.callLater(skillPane.update); }
       }
+
       function update() {
-        const general = root.general;
-        const data = Ltk.getGeneralDetail(general);
+        if (!root.general) return;
+        const data = Ltk.getGeneralDetail(root.general);
+        contentY = 0;
         generalText.clear();
         generalText.clearSavedText();
 
-        if (data.headnote !== "") generalText.append("<font color=\"lightslategrey\">" + Lua.tr(data.headnote) + "</font>");
-
-        if (data.companions.length > 0){
-          let ret = "<font color=\"slategrey\"><b>" + Lua.tr("Companions") + "</b>: ";
-          ret += data.companions.map(Lua.tr).join(" ");
-          generalText.append(ret);
+        if (data.headnote !== "") {
+          generalText.append(`<span style="color:${root.cardFaintColor};font-size:${Config.uiFontSize(12.5)}px">${Lua.tr(data.headnote)}</span>`);
         }
 
-
-        const skillnamecss = `
-        <style>
-        .skill-name {
-          font-size: 17px;
-          font-weight: bold;
+        if (data.companions.length > 0) {
+          generalText.append(`<span style="color:${root.cardSubColor}"><b>${Lua.tr("Companions")}</b>：${data.companions.map(Lua.tr).join("、")}</span>`);
         }
-        </style>
-        `;
 
         for (const t of data.skill) {
           if (!t.name.startsWith('#')) {
-            generalText.append((`${skillnamecss}<font ${t.is_related_skill ? 'color="' + root.relatedInk + '"' : ''} class='skill-name'><b>`) + Lua.tr(t.name) +
-            "</b></font> " + `${t.is_related_skill ? '<font color="' + root.relatedInk + '">' : ''}${t.description}${t.is_related_skill ? '</font>' : ''}`);
+            const nameColor = t.is_related_skill ? root.relatedInk : root.cardInkColor;
+            const bodyColor = t.is_related_skill ? root.relatedInk : root.cardInkColor;
+            generalText.append(
+              `<p style="line-height:1.55;margin-top:2px;margin-bottom:4px">` +
+              `<span style="font-size:${Config.uiFontSize(14)}px;font-weight:700;color:${nameColor}">${Lua.tr(t.name)}</span>　` +
+              `<span style="font-size:${Config.uiFontSize(13.5)}px;color:${bodyColor}">${t.description}</span></p>`
+            );
           }
         }
 
-        if (data.skill.some(s => s.is_related_skill && !s.name.startsWith("#"))) {
-          generalText.append('<br><font color="' + root.relatedInk + '">●  联动技能以蓝色显示</font>');
-        }
+        relatedLegend.hasRelated = data.skill.some(s => s.is_related_skill && !s.name.startsWith("#"));
+
         if (data.endnote !== "") {
-          generalText.append("<font color=\"lightslategrey\">" + Lua.tr(data.endnote) + "</font>");
+          generalText.append(`<span style="color:${root.cardFaintColor};font-size:${Config.uiFontSize(12.5)}px">${Lua.tr(data.endnote)}</span>`);
         }
       }
 
-      Component.onCompleted: update();
+      Component.onCompleted: update()
     }
   }
 
+  // ==================== Tab 1: Audio Lines (2-col translucent cards) ====================
   Component {
     id: skillAudioComponent
 
     Flickable {
+      id: audioFlick
       clip: true
-      contentHeight: audioLayout.height
-      ColumnLayout {
-        id: audioLayout
-        width: parent.width - 4
-        y: 3
-        x: 2
+      contentWidth: width
+      contentHeight: audioGrid.implicitHeight + 8
+      ScrollBar.vertical: W.CommonScrollBar {}
 
-        GridLayout {
-          Layout.fillWidth: true
-          columns: 2
-          Repeater {
-            model: ListModel {
-              id: audioModel
-            }
-            delegate: skillAudioBtn
-          }
-        }
+      GridLayout {
+        id: audioGrid
+        width: audioFlick.width - 8
+        columns: 2
+        columnSpacing: 8
+        rowSpacing: 8
 
-        W.ButtonContent {
-          id: audioWin
-          Layout.fillWidth: true
-          Layout.preferredHeight: winName.height + winAudio.height + 2 * audioTextMarginV
-          plainButton: false
-          contentItem: Column {
-            anchors.fill: parent
-            anchors.leftMargin: audioTextMarginH
-            anchors.rightMargin: audioTextMarginH
-            anchors.topMargin: audioTextMarginV
-            anchors.bottomMargin: audioTextMarginV
-            Text {
-              id: winName
-              color: Config.inkColor
-              // Layout.fillWidth: true
-              text: Lua.tr("Win audio")
-              font.bold: true
-              font.pixelSize: Config.uiFontSize(14)
+        Repeater {
+          model: ListModel { id: audioModel }
+
+          delegate: Rectangle {
+            id: lineCard
+            required property string kind      // "skill" | "win" | "death"
+            required property string name
+            required property int idx
+            required property bool specific
+            readonly property bool spanFull: kind !== "skill"
+
+            Layout.fillWidth: true
+            Layout.columnSpan: spanFull ? 2 : 1
+            Layout.preferredHeight: Math.max(48, lineCol.implicitHeight + 16)
+            radius: 10
+            color: lineHover.hovered ? root.cardSubtleHover : root.cardSubtleFill
+            border.width: 1
+            border.color: lineHover.hovered ? Config.accentLineColor : root.cardSubtleBorder
+
+            HoverHandler { id: lineHover }
+
+            readonly property string displayTitle: {
+              if (kind === "win") return Lua.tr("Win audio");
+              if (kind === "death") return Lua.tr("Death audio");
+              return Lua.tr(name);
             }
-            Text {
-              id: winAudio
-              color: Config.inkColor
-              // Layout.fillWidth: true
-              text: {
-                const orig = "!" + root.general;
-                const tr = Lua.tr(orig);
-                if (tr === orig) {
-                  return "";
+
+            readonly property string quoteText: {
+              let orig = "";
+              if (kind === "win") orig = "!" + root.general;
+              else if (kind === "death") orig = "~" + root.general;
+              else orig = "$" + name + (specific ? "_" + root.general : "") + (idx ? String(idx) : "");
+              const tr = Lua.tr(orig);
+              return tr !== orig ? tr : "";
+            }
+
+            readonly property string chatCode: {
+              if (kind === "win") return "$!" + root.general;
+              if (kind === "death") return "$~" + root.general;
+              return "$" + name + ":" + (idx ? String(idx) : "") + (specific ? ":" + root.general : "");
+            }
+
+            function playLine() {
+              if (kind === "win" || kind === "death") {
+                const ext = Ltk.getGeneralData(root.general).extension;
+                const path = SkinBank.getAudio(root.general, ext, kind);
+                if (path !== undefined) Backend.playSound(path);
+                return;
+              }
+              if (specific) {
+                const ext = Ltk.getGeneralData(root.general).extension;
+                const path = SkinBank.getAudio(name + "_" + root.general, ext, "skill");
+                if (path !== undefined) {
+                  Backend.playSound(path, idx);
+                  return;
                 }
-                return tr;
               }
-              wrapMode: Text.WordWrap
-            }
-          }
-
-          onClicked: {
-            const general = root.general
-            const extension = Ltk.getGeneralData(general).extension;
-            const path = SkinBank.getAudio(general, extension, "win");
-            if (path !== undefined) {
-              Backend.playSound(path);
-            }
-          }
-
-          onPressAndHold: {
-            Backend.copyToClipboard("$!" + root.general);
-            App.showToast(Lua.tr("Audio Code Copy Success"));
-          }
-
-          ToolButton {
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            Layout.preferredWidth: 32
-            Layout.preferredHeight: 32
-            visible: parent.hovered
-            text: "⋮"
-            onClicked: {
-              if (winAudioMenu.visible){
-                winAudioMenu.close();
-              } else {
-                winAudioMenu.open();
+              const sdat = Ltk.getSkillData(name);
+              if (sdat) {
+                const path = SkinBank.getAudio(name, sdat.extension, "skill");
+                if (path !== undefined) Backend.playSound(path, idx);
               }
             }
+
+            RowLayout {
+              anchors.fill: parent
+              anchors.leftMargin: 12
+              anchors.rightMargin: 9
+              spacing: 8
+
+              ColumnLayout {
+                id: lineCol
+                Layout.fillWidth: true
+                spacing: 2
+
+                RowLayout {
+                  spacing: 4
+                  Text {
+                    text: lineCard.displayTitle
+                    color: root.cardInkColor
+                    font.family: Config.fontBody
+                    font.pixelSize: Config.uiFontSize(13)
+                    font.weight: Font.Bold
+                  }
+                  Text {
+                    visible: lineCard.kind === "skill" && lineCard.idx > 0
+                    text: "(" + lineCard.idx + ")"
+                    color: root.cardFaintColor
+                    font.family: Config.fontMono
+                    font.pixelSize: 11
+                  }
+                }
+
+                Text {
+                  visible: lineCard.quoteText !== ""
+                  Layout.fillWidth: true
+                  text: lineCard.quoteText
+                  color: root.cardSubColor
+                  font.family: Config.fontBody
+                  font.pixelSize: Config.uiFontSize(12)
+                  lineHeight: 1.35
+                  wrapMode: Text.WordWrap
+                }
+              }
+
+              Rectangle {
+                width: 24
+                height: 24
+                radius: 12
+                color: lineHover.hovered ? Config.primaryColor : Qt.alpha(Config.surfaceColor, 0.82)
+
+                W.UiIcon {
+                  anchors.centerIn: parent
+                  name: "play"
+                  size: 11
+                  iconColor: lineHover.hovered ? Config.primaryTextColor : Config.primaryColor
+                }
+              }
+            }
+
+            MouseArea {
+              anchors.fill: parent
+              acceptedButtons: Qt.LeftButton | Qt.RightButton
+              onClicked: (mouse) => {
+                if (mouse.button === Qt.RightButton) {
+                  lineMenu.open();
+                } else {
+                  lineCard.playLine();
+                }
+              }
+              onPressAndHold: {
+                Backend.copyToClipboard(lineCard.chatCode);
+                App.showToast(Lua.tr("Audio Code Copy Success"));
+              }
+            }
+
             Menu {
-              id: winAudioMenu
+              id: lineMenu
+              width: 156
+              padding: 4
+              background: Rectangle {
+                radius: 10
+                color: Config.surfaceColor
+                border.width: 1
+                border.color: Config.outlineVariantColor
+              }
               MenuItem {
                 text: Lua.tr("Copy Audio Code")
                 onTriggered: {
-                  Backend.copyToClipboard("$~" + root.general);
+                  Backend.copyToClipboard(lineCard.chatCode);
                   App.showToast(Lua.tr("Audio Code Copy Success"));
                 }
               }
               MenuItem {
+                enabled: lineCard.quoteText !== ""
                 text: Lua.tr("Copy Audio Text")
                 onTriggered: {
-                  Backend.copyToClipboard(Lua.tr("~" + root.general));
-                  App.showToast(Lua.tr("Audio Text Copy Success"));
-                }
-              }
-            }
-          }
-        }
-
-        W.ButtonContent {
-          id: audioDeath
-          Layout.preferredHeight: deathName.height + deathAudio.height + 2 * audioTextMarginV
-          Layout.fillWidth: true
-          plainButton: false
-          contentItem: Column {
-            anchors.fill: parent
-            anchors.leftMargin: audioTextMarginH
-            anchors.rightMargin: audioTextMarginH
-            anchors.topMargin: audioTextMarginV
-            anchors.bottomMargin: audioTextMarginV
-            Text {
-              id: deathName
-              color: Config.inkColor
-              Layout.fillWidth: true
-              text: Lua.tr("Death audio")
-              font.bold: true
-              font.pixelSize: Config.uiFontSize(14)
-            }
-            Text {
-              id: deathAudio
-              color: Config.inkColor
-              Layout.fillWidth: true
-              text: {
-                const orig = "~" + root.general;
-                const tr = Lua.tr(orig);
-                if (tr === orig) {
-                  return "";
-                }
-                return tr;
-              }
-              wrapMode: Text.WordWrap
-            }
-          }
-
-          onClicked: {
-            const general = root.general
-            const extension = Ltk.getGeneralData(general).extension;
-            const path = SkinBank.getAudio(general, extension, "death");
-            if (path !== undefined) {
-              Backend.playSound(path);
-            }
-          }
-
-          onPressAndHold: {
-            Backend.copyToClipboard("$~" + root.general);
-            App.showToast(Lua.tr("Audio Code Copy Success"));
-          }
-
-          ToolButton {
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            Layout.preferredWidth: 32
-            Layout.preferredHeight: 32
-            visible: parent.hovered
-            text: "⋮"
-            onClicked: {
-              if (deathAudioMenu.visible){
-                deathAudioMenu.close();
-              } else {
-                deathAudioMenu.open();
-              }
-            }
-            Menu {
-              id: deathAudioMenu
-              MenuItem {
-                text: Lua.tr("Copy Audio Code")
-                onTriggered: {
-                  Backend.copyToClipboard("$~" + root.general);
-                  App.showToast(Lua.tr("Audio Code Copy Success"));
-                }
-              }
-              MenuItem {
-                text: Lua.tr("Copy Audio Text")
-                onTriggered: {
-                  Backend.copyToClipboard(Lua.tr("~" + root.general));
+                  Backend.copyToClipboard(lineCard.quoteText);
                   App.showToast(Lua.tr("Audio Text Copy Success"));
                 }
               }
@@ -581,121 +788,313 @@ Item {
         }
       }
 
-      function addSpecialSkillAudio(skill) {
-        const gdata = Ltk.getGeneralData(general);
-        const extension = gdata.extension;
-        let ret = false;
-        for (let i = 0; i < 999; i++) {
-          const fname = SkinBank.getAudioRealPath(skill + "_" + general+(i !== 0 ? i.toString() : ""), extension, "skill");
-
-          if (fname) {
-            ret = true;
-            audioModel.append({ name: skill, idx: i, specific: true });
-          } else {
-            if (i > 0) break;
-          }
-        }
-        return ret;
+      Text {
+        anchors.centerIn: parent
+        visible: audioModel.count === 0
+        text: "该武将暂无配音台词"
+        color: root.cardSubColor
+        font.family: Config.fontBody
+        font.pixelSize: Config.uiFontSize(13)
       }
 
       function addSkillAudio(skill) {
-        if (addSpecialSkillAudio(skill)) return;
+        const gdata = Ltk.getGeneralData(root.general);
+        const ext = gdata.extension;
+        let found = false;
+        for (let i = 0; i < 999; i++) {
+          const fname = SkinBank.getAudioRealPath(skill + "_" + root.general + (i !== 0 ? String(i) : ""), ext, "skill");
+          if (fname) {
+            found = true;
+            audioModel.append({ kind: "skill", name: skill, idx: i, specific: true });
+          } else if (i > 0) {
+            break;
+          }
+        }
+        if (found) return;
         const skilldata = Ltk.getSkillData(skill);
         if (!skilldata) return;
-        const extension = skilldata.extension;
         for (let i = 0; i < 999; i++) {
-          const fname = SkinBank.getAudioRealPath(skill +(i !== 0 ? i.toString() : ""), extension, "skill");
-
+          const fname = SkinBank.getAudioRealPath(skill + (i !== 0 ? String(i) : ""), skilldata.extension, "skill");
           if (fname) {
-            audioModel.append({ name: skill, idx: i, specific: false});
-          } else {
-            if (i > 0) break;
+            audioModel.append({ kind: "skill", name: skill, idx: i, specific: false });
+          } else if (i > 0) {
+            break;
           }
         }
       }
-
-      function findWinAudio(general) {
-        const extension = Ltk.getGeneralData(general).extension;
-        const fname = SkinBank.getAudioRealPath(general, extension, "win");
-        audioWin.visible = !!fname;
-      }
-
-      function findDeathAudio(general) {
-        const extension = Ltk.getGeneralData(general).extension;
-        const fname = SkinBank.getAudioRealPath(general, extension, "death");
-        audioDeath.visible = !!fname;
-      }
-
 
       function update() {
-        const data = Ltk.getGeneralDetail(general);
+        if (!root.general) return;
+        contentY = 0;
         audioModel.clear();
-
+        const data = Ltk.getGeneralDetail(root.general);
         for (const t of data.skill) {
           if (!t.name.startsWith('#')) {
-            Qt.callLater(() => addSkillAudio(t.name));
+            addSkillAudio(t.name);
           }
         }
-
-        Qt.callLater(() => {
-          findWinAudio(general);
-          findDeathAudio(general);
-        });
+        const ext = Ltk.getGeneralData(root.general).extension;
+        if (SkinBank.getAudioRealPath(root.general, ext, "win")) {
+          audioModel.append({ kind: "win", name: root.general, idx: 0, specific: true });
+        }
+        if (SkinBank.getAudioRealPath(root.general, ext, "death")) {
+          audioModel.append({ kind: "death", name: root.general, idx: 0, specific: true });
+        }
+        root.audioCount = audioModel.count;
       }
 
-      Component.onCompleted: update();
+      Component.onCompleted: update()
     }
   }
 
+  // ==================== Tab 2: Statistics & Profile KVs ====================
   Component {
     id: statisticsComponent
 
     Flickable {
+      id: statsFlick
       clip: true
-      contentHeight: otherText.height
-      TextEdit {
-        id: otherText
-        color: Config.inkColor
-        width: parent.width - 4
-        x: 2
+      contentWidth: width
+      contentHeight: statsCol.implicitHeight + 8
+      ScrollBar.vertical: W.CommonScrollBar {}
 
-        readOnly: true
-        selectByKeyboard: true
-        selectByMouse: false
-        wrapMode: TextEdit.WordWrap
-        textFormat: TextEdit.RichText
-        font.pixelSize: Config.uiFontSize(18)
-      }
+      property int descLen: 0
+      property string descTierText: ""
+      property string descTierTone: "gold"
+      property int allTotal: 0
+      property int allWin: 0
+      property var modeRows: []
+      property var profileKvs: []
 
       function trans(str) {
         const ret = Lua.tr(str);
-        if (ret === str) {
-          return Lua.tr("Official");
-        }
-        return ret;
-      }
-      function generalCredits() {
-        const general = root.general;
-        const gdata = Ltk.getGeneralData(general);
-        let ret = [
-          Lua.tr(gdata.package),
-          Lua.tr("Title") + ": " + trans("#" + general),
-          Lua.tr("Designer") + ": " + trans("designer:" + general),
-          Lua.tr("Voice Actor") + ": " + trans("cv:" + general),
-          Lua.tr("Illustrator") + ": " + trans("illustrator:" + general),
-        ].join("<br>");
-        if (gdata.hidden) {
-          ret += "<br><font color=\"grey\">" + Lua.tr("Hidden General") + "</font>";
-        }
-        return ret;
+        return ret === str ? Lua.tr("Official") : ret;
       }
 
+      ColumnLayout {
+        id: statsCol
+        width: statsFlick.width - 8
+        spacing: 0
+
+        // Row 1: Character count & tier badge
+        RowLayout {
+          Layout.fillWidth: true
+          Layout.minimumHeight: 38
+          spacing: 6
+
+          Text {
+            text: "技能描述全字符数："
+            color: root.cardSubColor
+            font.family: Config.fontBody
+            font.pixelSize: Config.uiFontSize(13)
+          }
+
+          Text {
+            text: String(statsFlick.descLen)
+            color: root.cardInkColor
+            font.family: Config.fontMono
+            font.pixelSize: Config.uiFontSize(16)
+            font.weight: Font.Bold
+          }
+
+          Text {
+            text: "～"
+            color: root.cardFaintColor
+            font.family: Config.fontBody
+            font.pixelSize: Config.uiFontSize(13)
+          }
+
+          W.MTag {
+            tone: statsFlick.descTierTone
+            text: statsFlick.descTierText
+          }
+
+          Item { Layout.fillWidth: true }
+        }
+
+        Rectangle {
+          Layout.fillWidth: true
+          height: 1
+          color: root.cardSubtleBorder
+        }
+
+        // Row 2: Match records (empty state or summary + per-mode rows)
+        RowLayout {
+          visible: statsFlick.allTotal === 0
+          Layout.fillWidth: true
+          Layout.minimumHeight: 42
+          spacing: 8
+
+          W.UiIcon {
+            name: "trophy"
+            size: 15
+            iconColor: root.cardFaintColor
+          }
+
+          Text {
+            text: "没有出战记录"
+            color: root.cardInkColor
+            font.family: Config.fontBody
+            font.pixelSize: Config.uiFontSize(13)
+            font.weight: Font.Medium
+          }
+
+          Text {
+            Layout.fillWidth: true
+            text: "完成对局后按游戏模式显示出战次数、胜利次数与胜率"
+            color: root.cardFaintColor
+            font.family: Config.fontBody
+            font.pixelSize: Config.uiFontSize(12)
+            elide: Text.ElideRight
+          }
+        }
+
+        ColumnLayout {
+          visible: statsFlick.allTotal > 0
+          Layout.fillWidth: true
+          Layout.topMargin: 8
+          Layout.bottomMargin: 6
+          spacing: 6
+
+          RowLayout {
+            spacing: 8
+            W.UiIcon { name: "trophy"; size: 15; iconColor: Config.primaryColor }
+            Text {
+              text: `总出战 ${statsFlick.allTotal} 场 · 胜利 ${statsFlick.allWin} 场 · 胜率 ${(statsFlick.allWin / statsFlick.allTotal * 100).toFixed(1)}%`
+              color: root.cardInkColor
+              font.family: Config.fontBody
+              font.pixelSize: Config.uiFontSize(13)
+              font.weight: Font.DemiBold
+            }
+          }
+
+          Flow {
+            Layout.fillWidth: true
+            spacing: 6
+            Repeater {
+              model: statsFlick.modeRows
+              delegate: Rectangle {
+                required property var modelData
+                height: 26
+                width: mrRow.implicitWidth + 16
+                radius: 6
+                color: root.cardSubtleFill
+                border.width: 1
+                border.color: root.cardSubtleBorder
+
+                RowLayout {
+                  id: mrRow
+                  anchors.centerIn: parent
+                  spacing: 6
+                  Text {
+                    text: parent.parent.modelData.mode
+                    color: root.cardInkColor
+                    font.family: Config.fontBody
+                    font.pixelSize: Config.uiFontSize(12)
+                    font.weight: Font.DemiBold
+                  }
+                  Text {
+                    text: `${parent.parent.modelData.win}/${parent.parent.modelData.total} (${parent.parent.modelData.rate}%)`
+                    color: Config.primaryColor
+                    font.family: Config.fontMono
+                    font.pixelSize: 11
+                    font.weight: Font.Medium
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        // Section: 武将资料 (3 + 2 grid)
+        RowLayout {
+          Layout.fillWidth: true
+          Layout.topMargin: 10
+          Layout.bottomMargin: 8
+          spacing: 10
+
+          Text {
+            text: "武将资料"
+            color: Config.primaryColor
+            font.family: Config.fontBody
+            font.pixelSize: Config.uiFontSize(12)
+            font.weight: Font.Bold
+            font.letterSpacing: 1.2
+          }
+
+          Rectangle {
+            Layout.fillWidth: true
+            height: 1
+            color: root.cardSubtleBorder
+          }
+        }
+
+        GridLayout {
+          Layout.fillWidth: true
+          columns: 6
+          columnSpacing: 8
+          rowSpacing: 8
+
+          Repeater {
+            model: statsFlick.profileKvs
+            delegate: Rectangle {
+              id: kvBox
+              required property int index
+              required property var modelData
+              Layout.fillWidth: true
+              Layout.columnSpan: index < 3 ? 2 : 3
+              Layout.preferredHeight: 50
+              radius: 10
+              color: root.cardSubtleFill
+              border.width: 1
+              border.color: root.cardSubtleBorder
+
+              ColumnLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 12
+                anchors.rightMargin: 12
+                anchors.topMargin: 7
+                anchors.bottomMargin: 7
+                spacing: 2
+
+                Text {
+                  text: kvBox.modelData[0]
+                  color: root.cardFaintColor
+                  font.family: Config.fontBody
+                  font.pixelSize: 11
+                }
+
+                Text {
+                  Layout.fillWidth: true
+                  text: kvBox.modelData[1]
+                  color: root.cardInkColor
+                  font.family: Config.fontBody
+                  font.pixelSize: Config.uiFontSize(13)
+                  font.weight: Font.DemiBold
+                  elide: Text.ElideRight
+                }
+              }
+            }
+          }
+        }
+      }
 
       function update() {
-        otherText.clear();
-        otherText.append(generalCredits() + "<br>");
-        const descLen = Lua.fn(`function(general)
-          local allDesc = table.map(Fk.generals[general]:getSkillNameList(true, true), function(s)
+        if (!root.general) return;
+        const gen = root.general;
+        const gdata = Ltk.getGeneralData(gen);
+        profileKvs = [
+          ["扩展包", Lua.tr(gdata.package) + (gdata.hidden ? (" · " + Lua.tr("Hidden General")) : "")],
+          [Lua.tr("Title"), trans("#" + gen)],
+          [Lua.tr("Designer"), trans("designer:" + gen)],
+          [Lua.tr("Voice Actor"), trans("cv:" + gen)],
+          [Lua.tr("Illustrator"), trans("illustrator:" + gen)]
+        ];
+
+        const len = Lua.fn(`function(general)
+          local g = Fk.generals[general]
+          if not g then return 0 end
+          local allDesc = table.map(g:getSkillNameList(true, true), function(s)
             return Fk:translate(s) + Fk:translate(":" .. s)
           end)
           local ret = 0
@@ -703,420 +1102,330 @@ Item {
             ret = ret + s:len()
           end
           return ret
-        end`)(general);
-        let descLenComment;
-        if (descLen < 60) {
-          descLenComment = "<font color='darkgreen'>惜墨如金 (非常短)</font>"
-        } else if (descLen < 80) {
-          descLenComment = "<font color='mediumseagreen'>短小精悍 (短)</font>"
-        } else if (descLen < 115) {
-          descLenComment = "<font color='lightseagreen'>简明扼要 (较短)</font>"
-        } else if (descLen < 160) {
-          descLenComment = "<font color='steelblue'>恰到好处 (适中)</font>"
-        } else if (descLen < 210) {
-          descLenComment = "<font color='blueviolet'>下笔成文 (较长)</font>"
-        } else if (descLen < 280) {
-          descLenComment = "<font color='orangered'>洋洋洒洒 (长)</font>"
-        } else if (descLen <= 450) {
-          descLenComment = "<font color='crimson'>鸿篇巨制 (非常长)</font>"
-        } else {
-          descLenComment = "<font color='darkred'>罄竹难书 (难评)</font>"
-        }
-        otherText.append(`<font color="lightslategrey">技能描述全字符数：</font><b>${descLen} ~ ${descLenComment}</b><br>`);
+        end`)(gen);
+        descLen = len;
 
-        // 写sql是吧，我觉得这样不太好
-        const addr = ClientInstance.peerAddress();
-        let query = `SELECT general, mode, role,
-        COUNT(CASE result WHEN 1 THEN 1 END) AS win,
-        COUNT(CASE result WHEN 2 THEN 1 END) AS lose,
-        COUNT(CASE result WHEN 3 THEN 1 END) AS draw,
-        COUNT() AS total
-        FROM myGameData WHERE pid = ${Self.id} AND server_addr = '${addr}' AND general = '${general}'
-        GROUP BY mode;`
+        if (len < 60) { descTierText = "惜墨如金 · 非常短"; descTierTone = "jade"; }
+        else if (len < 80) { descTierText = "短小精悍 · 短"; descTierTone = "jade"; }
+        else if (len < 115) { descTierText = "简明扼要 · 较短"; descTierTone = "jade"; }
+        else if (len < 160) { descTierText = "恰到好处 · 适中"; descTierTone = "sky"; }
+        else if (len < 210) { descTierText = "下笔成文 · 较长"; descTierTone = "gold"; }
+        else if (len < 280) { descTierText = "洋洋洒洒 · 长"; descTierTone = "gold"; }
+        else if (len <= 450) { descTierText = "鸿篇巨制 · 非常长"; descTierTone = "red"; }
+        else { descTierText = "罄竹难书 · 极长"; descTierTone = "red"; }
+
+        const addr = ClientInstance.peerAddress().replace(/'/g, "''");
+        const safeGeneral = gen.replace(/'/g, "''");
+        const query = `SELECT general, mode, role,
+          COUNT(CASE result WHEN 1 THEN 1 END) AS win,
+          COUNT() AS total
+          FROM myGameData WHERE pid = ${Self.id} AND server_addr = '${addr}' AND general = '${safeGeneral}'
+          GROUP BY mode;`;
         const result = Cpp.sqlquery(query);
-
-        let allTotal = 0, allWin = 0;
-        let winRateTxt = "";
+        let tAll = 0, wAll = 0;
+        const rows = [];
         for (const dat of result) {
-          let { mode, total, win } = dat;
-          total = parseInt(total);
-          win = parseInt(win);
-          if (total > 0 && Lua.tr(mode) !== mode) {
-            allTotal += total;
-            allWin += win;
-            winRateTxt += `<tr><td>${Lua.tr(mode)}</td><td>${total}</td><td>${win}</td><td>${(win/total*100).toFixed(2)}%</td></tr>`
+          const total = parseInt(dat.total) || 0;
+          const win = parseInt(dat.win) || 0;
+          if (total > 0 && Lua.tr(dat.mode) !== dat.mode) {
+            tAll += total;
+            wAll += win;
+            rows.push({
+              mode: Lua.tr(dat.mode),
+              total,
+              win,
+              rate: (win / total * 100).toFixed(1)
+            });
           }
         }
-        if (winRateTxt === '') {
-          winRateTxt = '没有出战记录<br>';
-        } else {
-          const css = `<style>
-          table {
-            border-collapse: collapse;
-            border: 2px solid rgb(140 140 140);
-          }
-
-          th, td {
-            padding: 2px 12px;
-            text-align: center;
-          }
-          </style>`;
-
-          winRateTxt = `总出战${allTotal}场 胜利${allWin}场 胜率${(allWin/allTotal*100).toFixed(2)}%`
-          + `${css}<table border="1"><tr><th>游戏模式</th><th>出战次数</th><th>胜利次数</th><th>胜率</th></tr>`
-          + winRateTxt
-          + '</table>';
-        }
-
-        otherText.append(winRateTxt);
+        allTotal = tAll;
+        allWin = wAll;
+        modeRows = rows;
       }
 
-      Component.onCompleted: update();
+      Component.onCompleted: update()
     }
   }
 
-  // 这个页面加载的速度非常慢！
+  // ==================== Tab 3: Same-Name Generals ====================
   Component {
     id: sameGeneralsComponent
 
-    GridView {
-      clip: true
-      id: otherSameLayout
-      cellWidth: 70
-      cellHeight: 70
-      model: root.getSameNameGenerals(root.general)
-      delegate: CompactGeneralCardItem {
-        required property var modelData
-        id: sameNameGeneralCard
-        dataModel: Ltk.createGeneralCardModel(modelData)
-        scale: 1; transformOrigin: Item.TopLeft
+    Item {
+      GridView {
+        id: otherSameLayout
+        anchors.fill: parent
+        clip: true
+        cellWidth: Math.floor((width - 8) / Math.max(4, Math.floor((width - 8) / 76)))
+        cellHeight: 74
+        model: root.sameGeneralsList
+        ScrollBar.vertical: W.CommonScrollBar {}
 
-        onClicked: {
-          detailSwipeView.currentIndex = 0;
-          root.changeGeneralDetailInside(modelData)
+        delegate: Item {
+          required property var modelData
+          width: otherSameLayout.cellWidth
+          height: otherSameLayout.cellHeight
+
+          CompactGeneralCardItem {
+            anchors.centerIn: parent
+            dataModel: Ltk.createGeneralCardModel(parent.modelData)
+            onClicked: {
+              const target = parent.modelData;
+              detailSwipeView.currentIndex = 0;
+              root.changeGeneralDetailInside(target);
+            }
+          }
+        }
+      }
+
+      ColumnLayout {
+        anchors.centerIn: parent
+        visible: root.sameGeneralsList.length === 0
+        spacing: 6
+        W.UiIcon {
+          Layout.alignment: Qt.AlignHCenter
+          name: "users"
+          size: 22
+          iconColor: root.cardFaintColor
+        }
+        Text {
+          Layout.alignment: Qt.AlignHCenter
+          text: "暂无其他同名武将"
+          color: root.cardSubColor
+          font.family: Config.fontBody
+          font.pixelSize: Config.uiFontSize(13)
         }
       }
     }
   }
 
-  // 这个页面加载的速度很慢！
+  // ==================== Tab 4: Collapsible Source Code Capsules ====================
   Component {
     id: sourceCodeComponent
 
     Flickable {
+      id: srcFlick
       clip: true
-      contentHeight: srcList.height
-      ColumnLayout {
-        id: srcList
-        width: parent.width - 4
-        x: 2
-        y: 3
-        spacing: 0
-        property string generalSourceCode
+      contentWidth: width
+      contentHeight: srcList.implicitHeight + 12
+      ScrollBar.vertical: W.CommonScrollBar {}
 
-        W.ButtonContent {
-          Layout.fillWidth: true
-          Layout.preferredHeight: 27
-          plainButton: false
-          text: {
-            const skill = root.general;
-            const skillTr = "武将定义";
-            if (generalSrcArea.text === "") {
-              return skillTr + " (点击查看源码)";
-            } else {
-              return skillTr + " (点击折叠)";
-            }
-          }
+      component SourceAccordion: Rectangle {
+        id: acc
+        property string title: ""
+        property string filePath: ""
+        property string codeText: ""
+        property bool available: true
+        property bool expanded: false
+        property var loaderFn: null
 
-          onClicked: {
-            if (generalSrcArea.text !== "") {
-              generalSrcArea.text = "";
-            } else {
-              if (!parent.generalSourceCode) parent.updateGeneralSourceCode();
-              generalSrcArea.text = parent.generalSourceCode;
-            }
-          }
-        }
+        Layout.fillWidth: true
+        implicitHeight: expanded ? (36 + bodyCol.implicitHeight + 18) : 36
+        radius: 10
+        color: expanded ? Qt.alpha(Config.surfaceColor, Config.darkMode ? 0.22 : 0.78) : root.cardSubtleFill
+        border.width: 1
+        border.color: expanded ? Config.primaryColor : root.cardSubtleBorder
+        clip: true
 
-        TextEdit {
-          id: generalSrcArea
-          color: Config.inkColor
-          font.pixelSize: Config.uiFontSize(12)
-          Layout.fillWidth: true
-          font.family: "Consolas"
-          readOnly: true
-          wrapMode: Text.WrapAnywhere
-          selectByKeyboard: true
-          selectByMouse: false
-          textFormat: Text.PlainText
+        ColumnLayout {
+          anchors.fill: parent
+          spacing: 0
 
-          Component.onCompleted: {
-            // 就目前而言只有使用Kde桌面的Linux用户才能体验到语法高亮功能！
-            // 不过那个语法高亮库只依赖Qt库，理论上可以编译到游戏中，但是应该会很麻烦
-            const component = Qt.createComponent("org.kde.syntaxhighlighting", "SyntaxHighlighter");
-            if (component.status !== Component.Ready) {
-              console.warn("SyntaxHighlighter is not installed, syntax highlight feature disabled.");
-              return;
+          Item {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 36
+
+            Text {
+              anchors.centerIn: parent
+              text: !acc.available ? (acc.title + "（源码不可用）")
+                  : (acc.expanded ? (acc.title + "（点击折叠）") : (acc.title + "（点击查看源码）"))
+              color: !acc.available ? root.cardFaintColor
+                   : (acc.expanded ? Config.primaryColor : root.cardSubColor)
+              font.family: Config.fontBody
+              font.pixelSize: Config.uiFontSize(13)
+              font.weight: acc.expanded ? Font.DemiBold : Font.Medium
             }
 
-            const highlighter = component.createObject(generalSrcArea, {
-              textEdit: generalSrcArea,
-              definition: "Lua",
-            });
-          }
-        }
-
-        function updateGeneralSourceCode() {
-          const general = root.general;
-          let ret = "--------------------------------------------\n" +
-          `--- 武将名：${Lua.tr(general)}\n` +
-          "--- 源码：";
-
-          const dat = Ltk.getGeneralData(general);
-          let path = `/packages/${dat.extension}/pkg/${dat.package}/init.lua`;
-          const whole_path = `${Cpp.path}` + path;
-
-          if (!Fs.exists(whole_path)) {
-            ret += "(不可用)\n" + "--------------------------------------------\n\n";
-            generalSourceCode = ret;
-            return;
-          }
-          path = "." + path;
-          const readFile = Lua.fn(`function(path)
-            local f = io.open(path)
-            if not f then return "" end
-            local ret = f:read("a")
-            f:close()
-            return ret
-          end`);
-          const fileContent = readFile(path) || "";
-
-          function extractGeneralSnippet(content, name) {
-            if (!content) return { snippet: content, startLine: -1, endLine: -1 };
-            const lines = content.split(/\r?\n/);
-            // find start line: General( or General:new(
-            let startLine = -1;
-            for (let i = 0; i < lines.length; i++) {
-              const line = lines[i];
-              const m = line.match(/General(?::new)?\s*\(/);
-              if (!m) continue;
-              // gather text from this '(' to its matching ')'
-              let parenCount = 0;
-              let foundClose = false;
-              let j = i;
-              let seg = "";
-              for (; j < lines.length; j++) {
-                const fragment = (j === i) ? lines[j].slice(lines[j].indexOf('(')) : lines[j];
-                seg += (j === i ? lines[j].slice(lines[j].indexOf('(')) : '\n' + lines[j]);
-                for (let k = 0; k < fragment.length; k++) {
-                  const ch = fragment[k];
-                  if (ch === '(') parenCount++;
-                  else if (ch === ')') {
-                    parenCount--;
-                    if (parenCount === 0) { foundClose = true; break; }
-                  }
+            MouseArea {
+              anchors.fill: parent
+              enabled: acc.available
+              cursorShape: acc.available ? Qt.PointingHandCursor : Qt.ArrowCursor
+              onClicked: {
+                if (!acc.expanded && acc.codeText === "" && acc.loaderFn) {
+                  acc.loaderFn();
                 }
-                if (foundClose) break;
-              }
-              const argsSegment = seg;
-              // check second argument contains root.general
-              const escName = name.replace(/[\\^$*+?.()|[\]{}]/g, '\\$&');
-              const reSecond = new RegExp(`,\\s*(root\\.general|["']${escName}["'])`);
-              if (reSecond.test(argsSegment)) {
-                startLine = i;
-                break;
+                acc.expanded = !acc.expanded;
               }
             }
-
-            if (startLine === -1) return { snippet: content, startLine: -1, endLine: -1 };
-
-            // compute char index for startLine
-            let charIdx = 0;
-            for (let t = 0; t < startLine; t++) {
-              charIdx += lines[t].length + 1; // +1 for newline
-            }
-
-            // find next General definition after startLine or a top-level return, and cut before it
-            let nextStartLine = -1;
-            const startRegex = /General(?::new)?\s*\(/;
-            const returnRegex = /^\s*return\b/;
-            for (let i2 = startLine + 1; i2 < lines.length; i2++) {
-              if (startRegex.test(lines[i2]) || returnRegex.test(lines[i2])) {
-                nextStartLine = i2;
-                break;
-              }
-            }
-            if (nextStartLine === -1) {
-              // no next general or return, return rest of file from start
-              return { snippet: content.slice(charIdx), startLine: startLine + 1, endLine: lines.length };
-            }
-            let charIdxEnd = 0;
-            for (let t = 0; t < nextStartLine; t++) {
-              charIdxEnd += lines[t].length + 1;
-            }
-            return { snippet: content.slice(charIdx, charIdxEnd), startLine: startLine + 1, endLine: nextStartLine };
           }
 
-          const snippetObj = extractGeneralSnippet(fileContent, general);
-          const lineInfo = snippetObj.startLine > 0 ? `:${snippetObj.startLine}-${snippetObj.endLine}\n` : "";
-          generalSourceCode = ret + `${path}` + lineInfo + `\n` + "--------------------------------------------\n\n" + snippetObj.snippet + "\n";
-        }
-
-        Repeater {
-          model: root.general ? Lua.evaluate(`Fk.generals["${root.general}"]:getSkillNameList(true, true)`) : []
+          Rectangle {
+            visible: acc.expanded
+            Layout.fillWidth: true
+            height: 1
+            color: root.cardSubtleBorder
+          }
 
           ColumnLayout {
+            id: bodyCol
+            visible: acc.expanded
             Layout.fillWidth: true
-            required property string modelData
-            property string sourceCode
+            Layout.margins: 9
+            spacing: 5
 
-            W.ButtonContent {
+            RowLayout {
               Layout.fillWidth: true
-              Layout.preferredHeight: 27
-              plainButton: false
-              text: {
-                const skill = parent.modelData;
-                const skillTr = Lua.tr(skill);
-                if (!enabled) {
-                  return skillTr + " (源码不可用)";
-                } else {
-                  if (srcArea.text === "") {
-                    return skillTr + " (点击查看源码)";
-                  } else {
-                    return skillTr + " (点击折叠)";
-                  }
-                }
+              spacing: 8
+
+              Text {
+                Layout.fillWidth: true
+                text: acc.filePath
+                color: root.cardFaintColor
+                font.family: Config.fontMono
+                font.pixelSize: 11
+                elide: Text.ElideMiddle
               }
 
-              enabled: {
-                const skill = parent.modelData;
-                return !!Lua.evaluate(`Fk.skill_skels["${skill}"].file_path`);
-              }
-
-              onClicked: {
-                if (srcArea.text !== "") {
-                  srcArea.text = "";
-                } else {
-                  if (!parent.sourceCode) parent.update();
-                  srcArea.text = parent.sourceCode;
+              W.MIconButton {
+                small: true
+                iconName: "copy"
+                iconSize: 13
+                onClicked: {
+                  Backend.copyToClipboard(acc.codeText);
+                  App.showToast("已复制源码到剪贴板");
                 }
               }
             }
 
             TextEdit {
-              id: srcArea
-              color: Config.inkColor
-              font.pixelSize: Config.uiFontSize(12)
               Layout.fillWidth: true
-              font.family: "Consolas"
+              color: root.cardInkColor
+              font.family: Config.fontMono
+              font.pixelSize: Config.uiFontSize(12)
               readOnly: true
               wrapMode: Text.WrapAnywhere
               selectByKeyboard: true
-              selectByMouse: false
+              selectByMouse: true
               textFormat: Text.PlainText
-
-              Component.onCompleted: {
-                // 就目前而言只有使用Kde桌面的Linux用户才能体验到语法高亮功能！
-                // 不过那个语法高亮库只依赖Qt库，理论上可以编译到游戏中，但是应该会很麻烦
-                const component = Qt.createComponent("org.kde.syntaxhighlighting", "SyntaxHighlighter");
-                if (component.status !== Component.Ready) {
-                  console.warn("SyntaxHighlighter is not installed, syntax highlight feature disabled.");
-                  return;
-                }
-
-                const highlighter = component.createObject(srcArea, {
-                  textEdit: srcArea,
-                  definition: "Lua",
-                });
-              }
-            }
-
-            function update() {
-              const skill = modelData;
-              let ret = "--------------------------------------------\n" +
-              `--- 技能名：${Lua.tr(skill)}\n` +
-              "--- 源码：";
-
-              const path = Lua.evaluate(`Fk.skill_skels["${skill}"].file_path`);
-              if (!path) {
-                ret += "(不可用)\n" + "--------------------------------------------\n\n";
-                sourceCode = ret;
-                return;
-              }
-              const readFile = Lua.fn(`function(path)
-                local f = io.open(path)
-                local ret = f:read("a")
-                return ret
-              end`);
-              sourceCode = ret +
-              `${path}\n` + "--------------------------------------------\n\n"
-              + readFile(path) + "\n";
+              text: acc.codeText
             }
           }
         }
       }
+
+      ColumnLayout {
+        id: srcList
+        width: srcFlick.width - 8
+        spacing: 8
+
+        SourceAccordion {
+          id: generalAcc
+          title: "武将定义"
+          loaderFn: function() {
+            const gen = root.general;
+            const dat = Ltk.getGeneralData(gen);
+            const relPath = `packages/${dat.extension}/pkg/${dat.package}/init.lua`;
+            const wholePath = `${Cpp.path}/${relPath}`;
+            if (!Fs.exists(wholePath)) {
+              filePath = relPath;
+              codeText = "-- 本地源码不可用";
+              return;
+            }
+            const readFile = Lua.fn(`function(path)
+              local f = io.open(path)
+              if not f then return "" end
+              local ret = f:read("a")
+              f:close()
+              return ret
+            end`);
+            const fileContent = readFile("./" + relPath) || "";
+
+            function extractGeneralSnippet(content, name) {
+              if (!content) return { snippet: content, startLine: -1, endLine: -1 };
+              const lines = content.split(/\r?\n/);
+              let startLine = -1;
+              for (let i = 0; i < lines.length; i++) {
+                const m = lines[i].match(/General(?::new)?\s*\(/);
+                if (!m) continue;
+                let parenCount = 0, foundClose = false, seg = "";
+                for (let j = i; j < lines.length; j++) {
+                  const fragment = (j === i) ? lines[j].slice(lines[j].indexOf('(')) : lines[j];
+                  seg += (j === i ? fragment : '\n' + lines[j]);
+                  for (let k = 0; k < fragment.length; k++) {
+                    if (fragment[k] === '(') parenCount++;
+                    else if (fragment[k] === ')') {
+                      parenCount--;
+                      if (parenCount === 0) { foundClose = true; break; }
+                    }
+                  }
+                  if (foundClose) break;
+                }
+                const escName = name.replace(/[\\^$*+?.()|[\]{}]/g, '\\$&');
+                const reSecond = new RegExp(`,\\s*["']${escName}["']`);
+                if (reSecond.test(seg)) { startLine = i; break; }
+              }
+              if (startLine === -1) return { snippet: content, startLine: -1, endLine: -1 };
+              let nextStartLine = lines.length;
+              for (let i2 = startLine + 1; i2 < lines.length; i2++) {
+                if (/General(?::new)?\s*\(/.test(lines[i2]) || /^\s*return\b/.test(lines[i2])) {
+                  nextStartLine = i2;
+                  break;
+                }
+              }
+              return {
+                snippet: lines.slice(startLine, nextStartLine).join("\n"),
+                startLine: startLine + 1,
+                endLine: nextStartLine
+              };
+            }
+
+            const sObj = extractGeneralSnippet(fileContent, gen);
+            filePath = relPath + (sObj.startLine > 0 ? `:${sObj.startLine}-${sObj.endLine}` : "");
+            codeText = sObj.snippet;
+          }
+        }
+
+        Repeater {
+          model: root.sourceSkillNames
+          delegate: SourceAccordion {
+            required property string modelData
+            title: Lua.tr(modelData)
+            available: !!Lua.evaluate(`Fk.skill_skels["${modelData}"] and Fk.skill_skels["${modelData}"].file_path`)
+            loaderFn: function() {
+              const path = Lua.evaluate(`Fk.skill_skels["${modelData}"] and Fk.skill_skels["${modelData}"].file_path`);
+              if (!path) {
+                filePath = "";
+                codeText = "-- 源码不可用";
+                return;
+              }
+              const readFile = Lua.fn(`function(p)
+                local f = io.open(p)
+                if not f then return "" end
+                local ret = f:read("a")
+                f:close()
+                return ret
+              end`);
+              filePath = String(path).replace(/^\.\//, "");
+              codeText = readFile(path) || "";
+            }
+          }
+        }
+      }
+
       function update() {
-        generalSrcArea.text = "";
-        srcList.generalSourceCode = "";
+        contentY = 0;
+        generalAcc.expanded = false;
+        generalAcc.codeText = "";
+        generalAcc.filePath = "";
       }
     }
   }
 
+  // ==================== Tab 5: Skin Viewer ====================
   Component {
-    id: chechSkinsComponent
+    id: checkSkinsComponent
     GeneralSkinOverview {
-      id: generalSkinOverview
       general: root.general
-    }
-  }
-
-  Rectangle {
-    id: content
-    anchors { left: tabs.right; top: parent.top; right: parent.right; bottom: parent.bottom }
-    anchors.topMargin: 14
-    anchors.rightMargin: 14
-    anchors.bottomMargin: 56
-    radius: 15
-    color: Config.selectedColor
-    SwipeView {
-      id: detailSwipeView
-      anchors.fill: parent
-      anchors.margins: 16
-      interactive: false
-      currentIndex: 0
-      clip: true
-
-
-      // 出于性能考虑，改为Loader延迟加载
-      Loader {
-        active: SwipeView.isCurrentItem
-        sourceComponent: skillTextComponent
-      }
-
-      Loader {
-        active: SwipeView.isCurrentItem
-        sourceComponent: skillAudioComponent
-      }
-
-      Loader {
-        active: SwipeView.isCurrentItem
-        sourceComponent: statisticsComponent
-      }
-
-      Loader {
-        active: SwipeView.isCurrentItem
-        sourceComponent: sameGeneralsComponent
-      }
-
-      Loader {
-        active: SwipeView.isCurrentItem
-        sourceComponent: sourceCodeComponent
-      }
-
-      Loader {
-        active: SwipeView.isCurrentItem
-        sourceComponent: chechSkinsComponent
-      }
     }
   }
 }

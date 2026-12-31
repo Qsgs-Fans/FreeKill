@@ -12,7 +12,10 @@ BasicItem {
   property string general: ""
   property string skinName: ""
   property alias text: skinName.text
+  readonly property real oversample: Qt.platform.os === "android" ? 1.5 : 2.0
 
+  // 皮肤选择框与武将皮肤一览使用离屏 layer 直接绘制，保证骨骼预览可见；
+  // 局内 PhotoBase 仍使用原有 SkinMedia，不在展示组件里混用两条路径。
   SkinArea {
     id: skinImg
     general: root.general
@@ -20,6 +23,12 @@ BasicItem {
     anchors.centerIn: border
     width: 114
     height: 164
+    layer.enabled: true
+    layer.smooth: true
+    layer.textureSize: Qt.size(
+      Math.max(1, Math.round(width * root.oversample)),
+      Math.max(1, Math.round(height * root.oversample))
+    )
   }
 
   Rectangle {

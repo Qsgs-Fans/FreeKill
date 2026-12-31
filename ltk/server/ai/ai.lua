@@ -46,7 +46,7 @@ function AI:getEnabledCards(pattern)
   return ret
 end
 
---- 返回当前所有可选并且还未选中的角色，包括自己
+--- 返回当前所有可选并且还未选中的角色
 ---@return ServerPlayer[]
 function AI:getEnabledTargets()
   if not self:isInDashboard() then return Util.DummyTable end
@@ -73,8 +73,21 @@ function AI:hasEnabledTarget()
   return false
 end
 
---- 获取技能面板中所有可以按下的技能按钮
+--- 返回当前所有可选并且还未选中的弹窗选项
 ---@return string[]
+function AI:getEnabledInteraction()
+  if not self:isInDashboard() then return Util.DummyTable end
+
+  local ret = {}
+  for cid, item in pairs(self.handler.scene:getAllItems("Interaction")) do
+    if item.enabled and not item.selected then
+      if item.spec and item.spec.choices then
+        table.insertTable(ret, item.spec.choices)
+      end
+    end
+  end
+  return ret
+end
 
 --- 获取技能面板中所有可以按下的技能按钮
 ---@return string[]

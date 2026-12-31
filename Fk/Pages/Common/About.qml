@@ -10,7 +10,9 @@ import Fk.Widgets as W
 W.PageBase {
   id: root
 
-  Rectangle { anchors.fill: parent; z: -10; color: Config.panelColor }
+  W.SceneCanvas {
+    anchors.fill: parent
+  }
 
   ListModel {
     id: aboutModel
@@ -23,68 +25,116 @@ W.PageBase {
     ListElement { dest: "git2" }
   }
 
+  W.TopAppBar {
+    id: topBar
+    showBack: true
+    showBrand: true
+    title: Lua.tr("About")
+    subtitle: "v" + Cpp.version + " · 开源组件与致谢"
+    onBackClicked: {
+      swipe.opacity = 0;
+      App.quitPage();
+    }
+  }
+
   ColumnLayout {
-    anchors.fill: parent
+    anchors.left: parent.left
+    anchors.right: parent.right
+    anchors.top: topBar.bottom
+    anchors.bottom: parent.bottom
+    anchors.margins: 16
+    spacing: 12
 
     SwipeView {
       id: swipe
       Layout.fillWidth: true
       Layout.fillHeight: true
+      clip: true
       currentIndex: indicator.currentIndex
+
       Repeater {
         model: aboutModel
         Item {
           Rectangle {
             anchors.centerIn: parent
             color: Config.surfaceColor
-            radius: 2
-            width: root.width * 0.8
-            height: root.height * 0.8
+            border.width: 1
+            border.color: Config.outlineVariantColor
+            radius: 16
+            width: Math.min(860, parent.width - 20)
+            height: Math.min(360, parent.height - 8)
 
-            Image {
-              id: logo
-              anchors.left: parent.left
-              anchors.leftMargin: 8
-              anchors.verticalCenter: parent.verticalCenter
-              source: Cpp.path + "/image/logo/" + dest
-              width: parent.width * 0.3
-              fillMode: Image.PreserveAspectFit
-            }
+            RowLayout {
+              anchors.fill: parent
+              anchors.margins: 28
+              spacing: 28
 
-            Text {
-              color: Config.inkColor
-              anchors.left: logo.right
-              anchors.leftMargin: 16
-              width: parent.width * 0.65
-              text: Lua.tr("about_" + dest + "_description")
-              wrapMode: Text.WordWrap
-              textFormat: Text.MarkdownText
-              font.pixelSize: 18
-              onLinkActivated: (link) => Qt.openUrlExternally(link);
+              Image {
+                id: logo
+                Layout.preferredWidth: parent.width * 0.26
+                Layout.fillHeight: true
+                source: Cpp.path + "/image/logo/" + dest
+                fillMode: Image.PreserveAspectFit
+              }
+
+              Flickable {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                contentWidth: width
+                contentHeight: descTxt.implicitHeight
+                clip: true
+                ScrollBar.vertical: W.CommonScrollBar {}
+
+                Text {
+                  id: descTxt
+                  width: parent.width - 8
+                  color: Config.surfaceTextColor
+                  font.family: Config.fontBody
+                  font.pixelSize: Config.uiFontSize(14)
+                  lineHeight: 1.65
+                  text: Lua.tr("about_" + dest + "_description")
+                  wrapMode: Text.WordWrap
+                  textFormat: Text.MarkdownText
+                  onLinkActivated: (link) => Qt.openUrlExternally(link)
+                }
+              }
             }
           }
         }
       }
     }
 
-    PageIndicator {
-      id: indicator
-
-      count: swipe.count
-      currentIndex: swipe.currentIndex
-      interactive: true
-
+    RowLayout {
       Layout.alignment: Qt.AlignHCenter
+      spacing: 12
+
+      W.MIconButton {
+        small: true
+        iconName: "chevLeft"
+        enabled: swipe.currentIndex > 0
+        onClicked: swipe.currentIndex--
+      }
+
+      PageIndicator {
+        id: indicator
+        count: swipe.count
+        currentIndex: swipe.currentIndex
+        interactive: true
+        delegate: Rectangle {
+          implicitWidth: index === swipe.currentIndex ? 18 : 7
+          implicitHeight: 7
+          radius: 3.5
+          color: index === swipe.currentIndex ? Config.primaryColor : Config.outlineColor
+          Behavior on implicitWidth { NumberAnimation { duration: 130 } }
+        }
+      }
+
+      W.MIconButton {
+        small: true
+        iconName: "chevRight"
+        enabled: swipe.currentIndex + 1 < swipe.count
+        onClicked: swipe.currentIndex++
+      }
     }
   }
-
-  Button {
-    text: Lua.tr("Quit")
-    anchors.right: parent.right
-    onClicked: {
-      swipe.opacity = 0;
-      App.quitPage();
-    }
-  }
-
 }

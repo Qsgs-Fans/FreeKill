@@ -16,7 +16,7 @@ tieqi:addEffect(fk.TargetSpecified, {
     }
     room:judge(judge)
     if judge:matchPattern() then
-      data.disresponsive = true
+      data:setDisresponsive(data.to)
     end
   end,
 })

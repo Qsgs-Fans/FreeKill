@@ -10,3 +10,5 @@ ChoicesModel 1.0 ChoicesModel.qml
 ChooseGeneralModel 1.0 ChooseGeneralModel.qml
 ChooseInitialGeneralModel 1.0 ChooseInitialGeneralModel.qml
 ChooseCardsAndChoiceModel 1.0 ChooseCardsAndChoiceModel.qml
+ChooseSkillModel 1.0 ChooseSkillModel.qml
+ChooseGeneralSkillsModel 1.0 ChooseGeneralSkillsModel.qml

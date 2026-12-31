@@ -16,6 +16,13 @@ Item {
   width: (dataModel.isActive || dataModel.isPrelight) ? Math.max(80, skillTxt.width + 8) : skillTxt.width
   height: (dataModel.isActive || dataModel.isPrelight) ? 36 : 24
 
+  // 更新技能名和描述
+  function updateDetail() {
+    const p = Lua.selfPlayer;
+    detailTxt.text = "<b>" + Lua.ev(`Fk:getSkillName('${root.dataModel.origName}', nil, ${p._L})`) +
+      "</b>: " + Lua.ev(`Fk:getDescription('${root.dataModel.origName}', nil, ${p._L})`);
+  }
+
   Image {
     x: -13 - 120 * 0.166
     y: -6 - 55 * 0.166
@@ -32,7 +39,7 @@ Item {
       } else if (root.dataModel.isPrelight) {
         let ret = Cpp.path + "/image/button/skill/prelight/";
         const enabled = root.dataModel.enabled;
-        let suffix = enabled ? (root.dataModel.selected ? "pressed" : "normal") : "disabled";
+        let suffix = enabled ? ((root.dataModel.selected || root.dataModel.prelighted) ? "pressed" : "normal") : "disabled";
         return ret + suffix;
       }
       return "";
@@ -164,11 +171,13 @@ Item {
       if ((btn === Qt.LeftButton || btn === Qt.NoButton) && (root.dataModel.isActive || root.dataModel.isPrelight) && root.dataModel.enabled) {
         root.dataModel.selected = !root.dataModel.selected;
       } else if (btn === Qt.RightButton) {
+        root.updateDetail();
         skillDetail.visible = true;
       }
     }
 
     onLongPressed: {
+      root.updateDetail();
       skillDetail.visible = true;
     }
   }
@@ -182,7 +191,8 @@ Item {
     visible: false
 
     contentItem: Text{
-      text: "<b>" + Lua.tr(root.dataModel.origName) + "</b>: " + Lua.evaluate(`Fk:getDescription('${root.dataModel.origName}', nil, Self)`)
+      id: detailTxt
+      text: ""
       font.pixelSize: 20
       wrapMode: Text.WordWrap
       textFormat: TextEdit.RichText

@@ -32,6 +32,9 @@ Game.PokerCard {
   suit: dataModel.suit
   number: dataModel.number
   color: dataModel.color
+  originalSuit: dataModel.originalSuit
+  originalNumber: dataModel.originalNumber
+  originalColor: dataModel.originalColor
   footnote: dataModel.footnote
   footnoteVisible: dataModel.footnoteVisible
   known: dataModel.known
@@ -135,7 +138,7 @@ Game.PokerCard {
 
   Column {
     width: root.width
-    y: 60 * root.cardScale
+    y: (root.originalSuit !== "" && root.originalNumber >= 0 ? 73 : 60) * root.cardScale
     visible: root.known && root.markVisible
     Repeater {
       model: root.dataModel.marks

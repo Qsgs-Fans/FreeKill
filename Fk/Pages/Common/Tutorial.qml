@@ -2,80 +2,107 @@
 
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Layouts
 
 import Fk
+import Fk.Widgets as W
 
-Rectangle {
+W.PageBase {
   id: root
 
-  Rectangle { anchors.fill: parent; z: -10; color: Config.panelColor }
-  color: "#CCEEEEEE"
   property int total: 7
 
-  SwipeView {
-    id: view
+  W.SceneCanvas {
     anchors.fill: parent
+  }
 
-    Repeater {
-      model: total
-      Item {
-        Text {
-          color: Config.inkColor
-          text: qsTr("tutor_msg_" + (modelData + 1))
-          font.pixelSize: 32
-          wrapMode: Text.WordWrap
-          anchors.centerIn: parent
-          width: parent.width * 0.7
-          horizontalAlignment: Text.AlignHCenter
-          textFormat: Text.RichText
-          onLinkActivated: Qt.openUrlExternally(link);
+  W.TopAppBar {
+    id: topBar
+    showBack: true
+    showBrand: true
+    title: qsTr("FAQ")
+    subtitle: "新手引导与常见疑问 (" + (view.currentIndex + 1) + " / " + root.total + ")"
+    onBackClicked: App.quitPage()
+
+    W.MButton {
+      size: "sm"
+      variant: "ghost"
+      text: qsTr("Skip")
+      onClicked: App.quitPage()
+    }
+  }
+
+  ColumnLayout {
+    anchors.left: parent.left
+    anchors.right: parent.right
+    anchors.top: topBar.bottom
+    anchors.bottom: parent.bottom
+    anchors.margins: 20
+    spacing: 16
+
+    Rectangle {
+      Layout.fillWidth: true
+      Layout.fillHeight: true
+      Layout.maximumWidth: 880
+      Layout.alignment: Qt.AlignHCenter
+      radius: 16
+      color: Config.surfaceColor
+      border.width: 1
+      border.color: Config.outlineVariantColor
+      clip: true
+
+      SwipeView {
+        id: view
+        anchors.fill: parent
+
+        Repeater {
+          model: root.total
+          Item {
+            Text {
+              color: Config.surfaceTextColor
+              text: qsTr("tutor_msg_" + (modelData + 1))
+              font.family: Config.fontBody
+              font.pixelSize: 20
+              lineHeight: 1.6
+              wrapMode: Text.WordWrap
+              anchors.centerIn: parent
+              width: parent.width * 0.78
+              horizontalAlignment: Text.AlignHCenter
+              textFormat: Text.RichText
+              onLinkActivated: link => Qt.openUrlExternally(link)
+            }
+          }
         }
       }
     }
-  }
 
-  /*
-  PageIndicator {
-    id: indicator
+    RowLayout {
+      Layout.alignment: Qt.AlignHCenter
+      spacing: 10
 
-    count: total
-    currentIndex: view.currentIndex
+      W.MButton {
+        iconName: "arrowLeft"
+        text: qsTr("Prev")
+        enabled: view.currentIndex > 0
+        onClicked: view.currentIndex--
+      }
 
-    anchors.bottom: parent.bottom
-    anchors.horizontalCenter: parent.horizontalCenter
-  }
-  */
+      W.MTag {
+        tone: "gold"
+        mono: true
+        text: (view.currentIndex + 1) + " / " + root.total
+      }
 
-  Row {
-    anchors.horizontalCenter: parent.horizontalCenter
-    anchors.bottom: parent.bottom
-    anchors.bottomMargin: 20
-    spacing: 8
-    Text {
-      color: Config.inkColor
-      text: (view.currentIndex + 1) + "/" + total
-      font.pixelSize: 36
-    }
-
-    Button {
-      text: qsTr("Skip")
-      onClicked: App.quitPage();
-    }
-
-    Button {
-      text: qsTr("Prev")
-      enabled: view.currentIndex > 0
-      onClicked: view.currentIndex--
-    }
-
-    Button {
-      text: view.currentIndex + 1 == total ? qsTr("OK!") : qsTr("Next")
-      enabled: view.currentIndex + 1 <= total
-      onClicked: {
-        if (view.currentIndex + 1 == total) {
-          App.quitPage();
-        } else {
-          view.currentIndex++
+      W.MButton {
+        variant: "gold"
+        iconName: view.currentIndex + 1 === root.total ? "check" : "arrowRight"
+        text: view.currentIndex + 1 === root.total ? qsTr("OK!") : qsTr("Next")
+        onClicked: {
+          if (view.currentIndex + 1 === root.total) {
+            App.quitPage();
+          } else {
+            view.currentIndex++;
+          }
         }
       }
     }

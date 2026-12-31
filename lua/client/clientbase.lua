@@ -9,6 +9,7 @@
 ---@field public record any
 ---@field public callbacks { [string|integer]: fun(self, data) }
 ---@field public disabled_packs string[] FIXME:拓展包设置依赖这玩意，看看能不能把他赶出通用Mixin
+---@field public disabled_generals string[]
 local ClientBase = {}
 
 function ClientBase:initialize(_client)
@@ -16,6 +17,8 @@ function ClientBase:initialize(_client)
   self.recording = false
   self.callbacks = {}
   self.disabled_packs = {}
+  self.disabled_generals = {}
+  self.disabled_cards = {}
   ------------------------
   self:addCallback("NetworkDelayTest", self.sendSetupPacket)
   self:addCallback("Setup", self.setup)
@@ -74,7 +77,7 @@ function ClientBase:startRecording()
     os.date("%Y%m%d%H%M%S"),
     self.enter_room_data,
     cbor.encode { Self.id, Self.player:getScreenName(), Self.player:getAvatar() },
-    "", -- 由于C++写翻车，此条空出来
+    "",       -- 由于C++写翻车，此条空出来
     "normal", -- 表示本录像是正常全流程，还是重连，还是旁观
     -- RESERVED
     "",
@@ -126,6 +129,9 @@ function ClientBase:setup(data)
   self_player:setId(id)
   self_player:setScreenName(name)
   self_player:setAvatar(avatar)
+  if data[6] then
+    self_player:setGameData(table.unpack(data[6]))
+  end
   Self = self:createPlayer(self_player)
   self.players = { Self }
   if msec then
@@ -135,6 +141,21 @@ end
 
 function ClientBase:heartbeat()
   self.client:notifyServer("Heartbeat", "")
+end
+
+function ClientBase:updateDisabled(data)
+  local disabled_packs = data.disabledPack or {}
+
+  table.insertTableIfNeed(
+    disabled_packs,
+    Fk.game_mode_disabled[data.gameMode] or Util.DummyTable
+  )
+  data.disabledPack = disabled_packs
+
+  self.disabled_packs = disabled_packs
+  self.disabled_generals = data.disabledGenerals or {}
+  -- 进入及更改房间时均使用房主配置，不能读取本机方案。
+  self.disabled_cards = Fk.validateDisabledCards and Fk:validateDisabledCards(data.disabledCards) or {}
 end
 
 function ClientBase:enterRoom(_data)
@@ -167,14 +188,14 @@ function ClientBase:enterRoom(_data)
   -- FIXME: 这几句是不是有内存泄漏啊
   local sp = Self.player
   local new_sp = self.client:addPlayer(sp:getId(), sp:getScreenName(), sp:getAvatar())
-
-  -- 别把旁观的总时长加到玩家上了
+  -- 旁观别把旁观的总时长加到玩家上了p self 顶替成 observee，但其 totalGameTime 仍是旁观者本人的；
+  -- 这里不能复制它，否则 observee 的时长会被污染成旁观者时长（UI 等级框显示错）。
+  -- observe() 会把 observee 的真实总时长放进 observer_setup_data[5]，创建即用正确基线。
   if self.observer_setup_data and self.observer_setup_data[5] then
     new_sp:addTotalGameTime(self.observer_setup_data[5])
   else
     new_sp:addTotalGameTime(sp:getTotalGameTime())
   end
-
   local gameData = sp:getGameData()
   new_sp:setGameData(gameData:at(0), gameData:at(1), gameData:at(2))
   Self.player = new_sp
@@ -183,18 +204,23 @@ function ClientBase:enterRoom(_data)
   if data.isObserver and data._players then
     local players = {}
     for _, tab in ipairs(data._players or {}) do
-      local id, name, avatar, ready, gameTime, owner = table.unpack(tab)
+      local id, name, avatar, ready, gameTime, owner, gameData = table.unpack(tab)
       local cp = self.client:addPlayer(id, name, avatar)
       cp:addTotalGameTime(gameTime)
+      if gameData then
+        cp:setGameData(table.unpack(gameData))
+      end
       local lp = self:createPlayer(cp)
       table.insert(players, lp)
     end
     self.players = players
     self.alive_players = table.simpleClone(players)
   else
-    self.players = {Self}
-    self.alive_players = {Self}
+    self.players = { Self }
+    self.alive_players = { Self }
   end
+
+  self:updateDisabled(data)
 
   self.enter_room_data = cbor.encode(_data);
   -- 补一个，防止爆炸
@@ -216,7 +242,7 @@ function ClientBase:enterRoom(_data)
         getState = function() return fk.Player_Online end,
         getTotalGameTime = function() return gameTime end,
       }
-      return {0, player, id}
+      return { 0, player, id }
     end
     for _, o in ipairs(data._observers or {}) do
       table.insert(self.observers, fakeObs(o[1], o[2], o[3], o[5]))
@@ -276,15 +302,21 @@ function ClientBase:changeRoom(_data)
   data.isObserver = self.observing == true
   data._players = table.map(self.players, function(p)
     local cp = p.player
+    local gameData = {}
+    for _, value in fk.qlist(cp:getGameData()) do
+      table.insert(gameData, value)
+    end
     return {
       cp:getId(), cp:getScreenName(), cp:getAvatar(),
-      p.ready == true, cp:getTotalGameTime(), p.owner == true,
+      p.ready == true, cp:getTotalGameTime(), p.owner == true, gameData,
     }
   end)
   data._observers = table.map(self.observers, function(t)
     local p = t[2]
     return { t[3], p:getScreenName(), p:getAvatar(), false, p:getTotalGameTime() }
   end)
+
+  self:updateDisabled(data)
 
   self.enter_room_data = cbor.encode(_data);
 
@@ -301,7 +333,8 @@ function ClientBase:quitRoom()
   self:stopRecording("")
 end
 
-function ClientBase:startGame(data)
+---@param played_time? integer @ 对局已进行时长（秒）
+function ClientBase:startGame(data, played_time)
   if self.gameStarted then return end
   if not self.replaying then
     self:startRecording()
@@ -316,7 +349,7 @@ function ClientBase:startGame(data)
   end
 
   self.gameStarted = true
-  self.gameStartTime = os.time()
+  self.gameStartTime = os.time() - math.max(0, played_time or 0)
 
   local players = {}
 
@@ -354,6 +387,8 @@ function ClientBase:changeNetState(data)
     p.player:setState(fk.Player_Trust)
   elseif state == "run" then
     p.player:setState(fk.Player_Run)
+  elseif state == "leave" then
+    p.player:setState(fk.Player_Leave)
   elseif state == "robot" then
     p.player:setState(fk.Player_Robot)
   elseif state == "offline" then
@@ -386,6 +421,9 @@ function ClientBase:addPlayer(data)
   local id, name, avatar, ready, time = data[1], data[2], data[3], data[4], data[5]
   local player = self.client:addPlayer(id, name, avatar)
   player:addTotalGameTime(time or 0)
+  if data[6] then
+    player:setGameData(table.unpack(data[6]))
+  end
   -- cpp连这个都没做？
   if id > 0 then
     player:setState(fk.Player_Online)
@@ -421,6 +459,12 @@ end
 
 function ClientBase:addObserver(data)
   local id, name, avatar, gameTime = data[1], data[2], data[3], data[5]
+  -- 防重：同一旁观者只保留一条。服务器广播/摘要可能与本地的 ensureObserverIdentity 重复下发本人
+  for _, o in ipairs(self.observers or {}) do
+    if o[3] == id then
+      return
+    end
+  end
   local player = {
     getId = function() return id end,
     getScreenName = function() return name end,
@@ -428,7 +472,7 @@ function ClientBase:addObserver(data)
     getState = function() return fk.Player_Online end,
     getTotalGameTime = function() return gameTime end,
   }
-  table.insert(self.observers, {0, player, id})
+  table.insert(self.observers, { 0, player, id })
   -- self:notifyUI("ServerMessage", string.format(Fk:translate("$AddObserver"), name))
 end
 
@@ -447,7 +491,8 @@ function ClientBase:switchToObserver(data)
   -- 将玩家和旁观数据也修改一下再给qml
   local id = data[1]
   local lp = self:getPlayerById(id)
-  local cp = lp.player
+  if not lp then return end
+  local cp = lp.player --[[@as fk.Player]]
   local _id, _name, _avatar, _gameTime = cp:getId(), cp:getScreenName(), cp:getAvatar(), cp:getTotalGameTime()
   local player = {
     getId = function() return _id end,
@@ -460,8 +505,11 @@ function ClientBase:switchToObserver(data)
   -- FIXME: Self不能死 不是这哪来那么多乱七八糟的耦合
   if id ~= Self.id then
     self.client:removePlayer(id)
+  else
+    -- 缩容后紧接着收到 ChangeRoom，重建房间时不能等 QML 回写旁观状态。
+    self.observing = true
   end
-  table.insert(self.observers, {0, player, id})
+  table.insert(self.observers, { 0, player, id })
 end
 
 function ClientBase:switchToPlayer(data)
@@ -483,19 +531,57 @@ function ClientBase:switchToPlayer(data)
   -- FIXME: 呃，这都哪跟哪，client的c++代码急须重构啊
   -- v0.6 救救我们
   if p:getId() == Self.id then
+    self.observing = false
     self.client:changeSelf(p:getId())
     Self = lp
   end
   table.insert(self.players, lp)
 end
 
+function ClientBase.filterChatMessage(msg)
+  if type(msg) ~= "string" or msg == "" then return nil end
+
+  if msg:find("<[%a/!][^>]*>") then
+    return nil
+  end
+
+  local banwords = (ServerConfig and ServerConfig.banwords)
+      or (Fk and Fk.currentClientConfig and Fk.currentClientConfig.banwords)
+      or {}
+  for _, word in ipairs(banwords) do
+    if type(word) == "string" and word ~= "" then
+      local plain_word = word:gsub("[%(%)%.%%%+%-%*%?%[%^%$]", "%%%1")
+      msg = msg:gsub(plain_word, function()
+        local mask = ""
+        for _ in utf8.codes(word) do
+          mask = mask .. "*"
+        end
+        return mask
+      end)
+    end
+  end
+
+  return msg
+end
+
 function ClientBase:chat(data)
   -- jsonData: { int type, int sender, string msg }
   if data.type == 1 then
+    if data.msg then
+      local filtered = ClientBase.filterChatMessage(data.msg)
+      if not filtered then return end
+      data.msg = filtered
+    end
     data.general = ""
     data.time = os.date("%H:%M:%S")
     self:notifyUI("Chat", data)
     return
+  end
+
+  if data.msg then
+    local filtered = ClientBase.filterChatMessage(data.msg)
+    if not filtered then return end
+    data.msg = filtered
   end
 
   local p = self:getPlayerById(data.sender)
@@ -561,10 +647,22 @@ function ClientBase:handleSetPlayerMark(data)
   end
 end
 
+-- The native replayer skips interactive requests. Modes can render recorded
+-- public state through a read-only view, including a reconnect snapshot.
+local function replayBanner(client, name, value)
+  if not client.replaying then return end
+  local mode = Fk.game_modes and Fk.game_modes[client:getSettings("gameMode")]
+  if mode and mode.onReplayBanner then mode.onReplayBanner(client, name, value) end
+end
+
 function ClientBase:handleSetBanner(data)
   -- jsonData: [ int id, string mark, int value ]
   local mark, value = data[1], data[2]
   self:setBanner(mark, value)
+  if mark == "2v2_surrender_clock" then
+    self:notifyUI("BPSurrenderClockChanged", {})
+  end
+  replayBanner(self, mark, value)
 
   if string.sub(mark, 1, 1) == "@" then
     self:notifyUI("SetBanner", data)
@@ -573,6 +671,7 @@ end
 
 function ClientBase:sendDataToUI(data)
   for k, v in pairs(self.banners) do
+    replayBanner(self, k, v)
     if k[1] == "@" then
       self:notifyUI("SetBanner", { k, v })
     end
@@ -599,7 +698,7 @@ function ClientBase:loadRoomSummary(data)
     self:addObserver(t)
   end
 
-  self:startGame()
+  self:startGame(nil, data.played_time)
 
   self:arrangeSeats(data.circle)
 
@@ -609,6 +708,21 @@ function ClientBase:loadRoomSummary(data)
   -- 交给各种Client复写了
   self:sendDataToUI(data)
   for _, p in ipairs(self.players) do p:sendDataToUI() end
+
+  for _, pid in ipairs(data.circle) do
+    local pdata = players[pid]
+    if pdata and pdata.net_state then
+      self:changeNetState({ pid, pdata.net_state })
+      self:notifyUI("NetStateChanged", { pid, pdata.net_state })
+    end
+  end
+
+  if data.ag_data then
+    self:notifyUI("FillAG", { data.ag_data.ids, data.ag_data.disable_ids })
+    for cid, pid in pairs(data.ag_data.taken or Util.DummyTable) do
+      self:notifyUI("TakeAG", { pid, tonumber(cid) })
+    end
+  end
 end
 
 function ClientBase:reconnect(data)
@@ -623,12 +737,13 @@ function ClientBase:reconnect(data)
   local players = data.players
 
   self:stopRecording("")
-  self:notifyUI("EnterLobby", "")
 
+  -- 重连录像从录像列表直接加载房间。重建大厅会清除回放标记和返回路径。
   if not self.replaying then
+    self:notifyUI("EnterLobby", "")
     self:startRecording()
     self.record[6] = "reconnect"
-    table.insert(self.record, {math.floor(os.getms() / 1000), false, "Reconnect", cbor.encode(data)})
+    table.insert(self.record, { math.floor(os.getms() / 1000), false, "Reconnect", cbor.encode(data) })
   end
 
   local setup_data = players[data.you].setup_data
@@ -644,19 +759,19 @@ function ClientBase:observe(data)
 
   self:stopRecording("")
   -- 若我此时处于房间中则发送一下进大厅刷页面
-  if table.find(self.observers, function(t)
-    -- 在开战前的房间，observers里面有Self.id
-    return t[3] == Self.id or
-    -- 在开战后的房间，Self.id换个法子寻找
-      t[3] == (self.observer_setup_data or {})[1]
-  end) then
+  if not self.replaying and table.find(self.observers, function(t)
+        -- 在开战前的房间，observers里面有Self.id
+        return t[3] == Self.id or
+            -- 在开战后的房间，Self.id换个法子寻找
+            t[3] == (self.observer_setup_data or {})[1]
+      end) then
     self:notifyUI("EnterLobby", "")
   end
 
   if not self.replaying then
     self:startRecording()
     self.record[6] = "reconnect"
-    table.insert(self.record, {math.floor(os.getms() / 1000), false, "Observe", cbor.encode(data)})
+    table.insert(self.record, { math.floor(os.getms() / 1000), false, "Observe", cbor.encode(data) })
   end
 
   if not self.observer_setup_data then
@@ -710,7 +825,23 @@ function ClientBase:ensureObserverIdentity()
   local lp = self:createPlayer(cp)
   self.observer_player = lp
   self.observers = self.observers or {}
-  table.insertIfNeed(self.observers, { 0, cp, t[1] })
+  -- 防重：开战前旁观时 EnterRoom 的 _observers 已含本人，进入对局后再调用本函数
+  -- 不能重复插入本人。同一 id 只保留一条并升级为真实 cp（供 ResetClientLua 切回本人）。
+  local inserted = false
+  for i = #self.observers, 1, -1 do
+    local o = self.observers[i]
+    if o[3] == t[1] then
+      if inserted then
+        table.remove(self.observers, i)
+      else
+        self.observers[i] = { 0, cp, t[1] }
+        inserted = true
+      end
+    end
+  end
+  if not inserted then
+    table.insert(self.observers, { 0, cp, t[1] })
+  end
   return lp
 end
 

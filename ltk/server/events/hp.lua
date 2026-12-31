@@ -60,6 +60,7 @@ function ChangeHp:main()
   local reason = data.reason
   local damageData = data.damageEvent
   local hpLostData = data.hpLostEvent
+  local recoverData = data.recoverEvent
   if num == 0 then
     return false
   end
@@ -157,8 +158,9 @@ end
 ---@param skillName? string @ 技能名
 ---@param damageData? DamageData @ 伤害数据
 ---@param hpLostData? HpLostData @ 体力流失数据
+---@param recoverData? RecoverData @ 回复体力数据
 ---@return boolean
-function HpEventWrappers:changeHp(player, num, reason, skillName, damageData, hpLostData)
+function HpEventWrappers:changeHp(player, num, reason, skillName, damageData, hpLostData, recoverData)
   local data = HpChangedData:new{
     who = player,
     num = num,
@@ -166,6 +168,7 @@ function HpEventWrappers:changeHp(player, num, reason, skillName, damageData, hp
     skillName = skillName,
     damageEvent = damageData,
     hpLostEvent = hpLostData,
+    recoverEvent = recoverData,
   }
   return exec(ChangeHp, data)
 end
@@ -439,7 +442,7 @@ function Recover:main()
     logic:breakEvent(false)
   end
 
-  if not room:changeHp(who, recoverData.num, "recover", recoverData.skillName) then
+  if not room:changeHp(who, recoverData.num, "recover", recoverData.skillName, nil, nil, recoverData) then
     logic:breakEvent(false)
   end
 

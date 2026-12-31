@@ -1,40 +1,54 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Controls as Controls
 
 import Fk
 import Fk.Components.Common
 import Fk.Components.WaitingRoom
 import Fk.Widgets as W
 
-import LunarLtk
-
 W.PageBase {
   id: roomScene
   objectName: "WaitingRoom"
 
   property int playerNum: 0
-
   property bool isAllReady: false
   property bool canAddRobot: false
   property bool canChangeRoom: false
   property bool isOwner: false
-  property bool isFull: false
+  property int occupiedSeats: 0
+  property int humanSeats: 0
+  readonly property bool isFull: playerNum > 0 && occupiedSeats >= playerNum
   property bool isReady: false
   property bool canKickOwner: false
-  property bool playersAltered: false // 有人加入或离开房间
+  property bool playersAltered: false
   readonly property bool isRoomObserver: Config.observing
+  property bool roomIdCopied: false
+
+  readonly property string currentRoomId: {
+    if (serverRoomId) return serverRoomId;
+    const rid = Lua.client?.settings?.roomId;
+    if (rid !== undefined && rid !== null && String(rid) !== "") return String(rid);
+    const m = String(Config.headerName || "").match(/\[(\d+)\]$/);
+    return m ? m[1] : "";
+  }
 
   property color bgColor: Config.surfaceColor
-  property color borderColor: Config.lineColor
+  property color borderColor: Config.outlineVariantColor
 
   property alias photoModel: photoModel
   property alias photos: photos
   property alias areaHandler: globalTapHandler
   property alias menuButton: menuButton
   signal menuButtonClicked()
+  property alias roomInviteButton: roomInviteButton
+  signal invitePlayersRequested()
+
+  W.WallpaperVignette {
+    anchors.fill: parent
+  }
 
   onPlayersAlteredChanged: {
     if (playersAltered) {
@@ -44,19 +58,44 @@ W.PageBase {
   }
 
   onIsOwnerChanged: {
+    updateKickOwnerTimer(true);
     if (isOwner && !isFull && !isRoomObserver) {
       addInitComputers();
     }
   }
 
   onIsAllReadyChanged: {
-    if (!isAllReady) {
+    if (isAllReady) Backend.playSound("./audio/system/ready");
+    updateKickOwnerTimer();
+  }
+  onIsFullChanged: updateKickOwnerTimer()
+  onIsRoomObserverChanged: {
+    if (isRoomObserver) { isOwner = false; isReady = false; }
+    updateKickOwnerTimer(true);
+  }
+
+  function updateKickOwnerTimer(reset = false) {
+    if (!kickOwnerTimer) return;
+    if (reset || !isAllReady || !isFull || isOwner || isRoomObserver) {
       canKickOwner = false;
       kickOwnerTimer.stop();
-    } else {
-      Backend.playSound("./audio/system/ready");
-      kickOwnerTimer.start();
     }
+    if (isAllReady && isFull && !isOwner && !isRoomObserver
+        && !canKickOwner && !kickOwnerTimer.running) kickOwnerTimer.start();
+  }
+
+  function copyRoomId() {
+    if (currentRoomId === "") return;
+    Backend.copyToClipboard(currentRoomId);
+    roomIdCopied = true;
+    copyResetTimer.restart();
+    App.showToast("已复制房间编号 " + currentRoomId);
+  }
+
+  Timer {
+    id: copyResetTimer
+    interval: 1400
+    onTriggered: roomScene.roomIdCopied = false
   }
 
   Timer {
@@ -68,503 +107,602 @@ W.PageBase {
     id: kickOwnerTimer
     interval: 15000
     onTriggered: {
+      if (roomScene.isRoomObserver || roomScene.isOwner || !roomScene.isFull || !roomScene.isAllReady) return;
       App.showToast(Lua.tr("$CanKickOwner"));
-      canKickOwner = true;
+      roomScene.canKickOwner = true;
     }
   }
 
-  Rectangle {
-    id: roomSettings
+  ListModel { id: photoModel }
+  ListModel { id: observerModel }
 
-    x: 15
-    y: 20
-
-    color: roomScene.bgColor
-    radius: 16
-    width: 248
-    height: parent.height - 40
-    border.color: roomScene.borderColor
-    border.width: 1
-
-    Text {
-      id: roomSettingsTitle
-      color: Config.inkColor
-      width: parent.width
-      height: 30
-      y: 10
-      text: Lua.tr("Room Settings")
-      font.bold: true
-      font.pixelSize: 20
-      horizontalAlignment: Text.AlignHCenter
-    }
-
-    Rectangle {
-      height: 2
-      color: roomScene.borderColor
-      width: parent.width - 4
-      anchors.horizontalCenter: parent.horizontalCenter
-      anchors.top: roomSettingsTitle.bottom
-    }
-
-    RoomInfoContainer {
-      id: infoContainer
-      anchors.horizontalCenter: parent.horizontalCenter
-      anchors.top: roomSettingsTitle.bottom
-      anchors.topMargin: 10
-      anchors.bottom: parent.bottom
-      width: parent.width - 30
-      scrollBarParent: roomSettings
-      switchBackgroundColor: roomScene.bgColor
-
-      onGeneralPoolRequested: {
-        overviewLoader.overviewSource = "LunarLtk.Pages";
-        overviewLoader.overviewType = "GeneralPool";
-        overviewDialog.open();
-      }
-    }
-  }
-
-  ListModel {
-    id: photoModel
-  }
-
-  ListModel {
-    id: observerModel
-  }
-
+  // Full-canvas popup for changing room settings
   W.PopupLoader {
     id: room_drawer
     padding: 0
-    width: Config.winWidth * 0.80
-    height: Config.winHeight * 0.95
-    anchors.centerIn: parent
-  }
-
-  Rectangle {
-    id: roomArea
-    anchors.left: roomSettings.right
-    anchors.leftMargin: 10
-    anchors.right: observeArea.left
-    anchors.rightMargin: 10
-    y: 20
-    height: roomScene.height - 40
-
-    color: roomScene.bgColor
-    radius: 16
-    border.color: roomScene.borderColor
-    border.width: 1
-
-    Item {
-      id: topArea
-      width: parent.width
-      height: 72
-      Text {
-        id: topAreaTitle
-        text: Lua.tr(Lua.client.settings?.gameMode ?? "")
-        color: Config.inkColor
-        font.bold: true
-        font.pixelSize: 22
-        x: 12; y: 10
-      }
-
-      Rectangle {
-        anchors.left: topAreaTitle.right
-        anchors.leftMargin: 20
-        y: 25
-        color: roomScene.bgColor
-        radius: 2
-        border.width: 1
-        border.color: roomScene.borderColor
-        width: 93
-        height: 20
-
-        Row {
-          height: parent.height
-          spacing: 10
-          x: 5
-          property int realPlayerNum: {
-            let ret = 0;
-            for (let i = 0; i < photoModel.count; i++) {
-              if (photos.itemAt(i).hasPlayer) ret += 1;
-            }
-            return ret
-          }
-          Text {
-            height: parent.height
-            verticalAlignment: Text.AlignVCenter
-            color: Config.inkColor
-            text: `<font color='#609622'>${parent.realPlayerNum.toString()}</font>/${roomScene.playerNum.toString()}`
-            textFormat: Text.RichText
-            font.letterSpacing: 3
-            font.bold: true
-          }
-          Text {
-            height: parent.height
-            verticalAlignment: Text.AlignVCenter
-            color: Config.inkColor
-            text: roomScene.playerNum - parent.realPlayerNum === 0 ? "     已满" : `${roomScene.playerNum - parent.realPlayerNum}个空位`
-            font.bold: true
-          }
-        }
-      }
-
-      WButton {
-        id: menuButton
-        anchors.right: parent.right
-        anchors.rightMargin: 20
-        y: 12
-        height: 35
-        width: 72
-        text: Lua.tr("Menu")
-        textFont.pixelSize: 20
-
-        onClicked: roomScene.menuButtonClicked()
-      }
-
-      Rectangle {
-        height: 2
-        width: parent.width
-        color: roomScene.borderColor
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: 10
-      }
-    }
-
-    Flow {
-      anchors {
-        fill: parent
-        leftMargin: 20
-        rightMargin: 20
-        topMargin: 80
-      }
-
-      spacing: 15
-
-      Repeater {
-        id: photos
-        model: photoModel
-
-        AvatarCardItem {
-          playerid: model.id
-          avatar: model.avatar
-          screenName: Config.hideScreenName ? (model.screenName ? Lua.tr("Player") + (index + 1) : null) : model.screenName
-          isOwner: model.isOwner
-          ready: model.ready
-          opacity: model.sealed ? 0 : 1
-          winGame: model.win
-          runGame: model.run
-          totalGame: model.total
-          gameTime: model.gameTime
-          enabled: hasPlayer
-          // title: playerid > 0 ? "Notify" : ""
-        }
-      }
-    }
-  }
-
-  RowLayout {
-    anchors.right: observeArea.left
-    anchors.bottom: parent.bottom
-    anchors.rightMargin: 20
-    anchors.bottomMargin: 35
-
-    WButton {
-      text: "添加旁观者"
-      textFont.pixelSize: 20
-      width: 120
-      height: 35
-      title.color: Config.inkColor
-      bg.radius: 10
-      bg.color: Config.selectedColor
-      border.width: 0
-      visible: Cpp.quickStartMode !== ""
-      onClicked: {
-        roomScene.addObserver(null, [-observerModel.count - 11, "test", "huanggai"]);
-      }
-    }
-
-    WButton {
-      visible: roomScene.isRoomObserver && !isFull
-      text: Lua.tr("Take Seat")
-      textFont.pixelSize: 20
-      width: 70
-      height: 35
-      title.color: Config.inkColor
-      bg.radius: 10
-      bg.color: Config.selectedColor
-      border.width: 0
-      enabled: !isFull
-      onClicked: if (enabled) Cpp.notifyServer("SwitchToPlayer", "")
-    }
-
-    WButton{
-      visible: isOwner && canChangeRoom
-      text: Lua.tr("Change Room Config")
-      textFont.pixelSize: 20
-      width: 100
-      height: 35
-      title.color: Config.inkColor
-      bg.radius: 10
-      bg.color: Config.selectedColor
-      border.width: 0
-      onClicked: {
-        room_drawer.sourceComponent =
-        Qt.createComponent("../Lobby/CreateRoom.qml");
-        room_drawer.item.isChangeRoom = true;
-        room_drawer.open();
-        Config.observing = false;
-        Config.replaying = false;
-      }
-    }
-
-    WButton {
-      text: Lua.tr("Chat")
-      textFont.pixelSize: 20
-      width: 70
-      height: 35
-      title.color: Config.inkColor
-      bg.radius: 10
-      bg.color: Config.selectedColor
-      border.width: 0
-      onClicked: Mediator.notify(this, Command.IWantToChat);
-    }
-
-    WButton {
-      id: kickOwner
-      text: Lua.tr("Kick Owner")
-      textFont.pixelSize: 20
-      width: 100
-      height: 35
-      title.color: Config.inkColor
-      bg.radius: 10
-      bg.color: Config.selectedColor
-      border.width: 0
-      visible: canKickOwner && isFull && !isOwner && !roomScene.isRoomObserver
-      onClicked: {
-        for (let i = 0; i < playerNum; i++) {
-          let item = photoModel.get(i);
-          if (item.isOwner) {
-            sendDanmu(Lua.tr("Owner %1 Kicked by %2").arg(item.screenName).arg(Self.screenName));
-            // 傻逼qml喜欢加1.0
-            Cpp.notifyServer("KickPlayer", Math.floor(item.id));
-          }
-        }
-      }
-    }
-
-    Item {
-      Layout.preferredWidth: childrenRect.width
-      Layout.preferredHeight: childrenRect.height
-      WButton {
-        text: isReady ? Lua.tr("Cancel Ready") : Lua.tr("Ready")
-        textFont.pixelSize: 20
-        width: isReady ? 100 : 50
-        height: 35
-        title.color: Config.inkColor
-        bg.radius: 10
-        bg.color: Config.selectedColor
-        border.width: 0
-        visible: !isOwner && !roomScene.isRoomObserver
-        enabled: !opTimer.running
-        onClicked: if (enabled) {
-          opTimer.start();
-          Cpp.notifyServer("Ready", "");
-        }
-      }
-
-      WButton {
-        text: Lua.tr("Add Robot")
-        textFont.pixelSize: 20
-        width: 120
-        height: 35
-        title.color: Config.inkColor
-        bg.radius: 10
-        bg.color: Config.selectedColor
-        border.width: 0
-        visible: isOwner && !isFull
-        enabled: Config.serverFeatures.includes("AddRobot") && canAddRobot
-        onClicked: if (enabled) {
-          Cpp.notifyServer("AddRobot", "");
-        }
-        onRightClicked: { // 长按以机器人补全
-          for (let i = 0; i < playerNum; i++) {
-            if (!canAddRobot) break;
-            Cpp.notifyServer("AddRobot", "");
-          }
-        }
-      }
-
-      WButton {
-        text: Lua.tr("Start Game")
-        textFont.pixelSize: 20
-        width: 100
-        height: 35
-        title.color: Config.inkColor
-        bg.radius: 10
-        bg.color: Config.selectedColor
-        border.width: 0
-        visible: isOwner && isFull && !Config.observing
-        enabled: isAllReady
-        onClicked: if (enabled) {
-          Cpp.notifyServer("StartGame", "");
-        }
-      }
-    }
-  }
-
-  Rectangle {
-    id: observeArea
-    width: 168
-    anchors.right: parent.right
-    anchors.rightMargin: 15
-    y: 20
-    height: roomScene.height - 40
-
-    color: roomScene.bgColor
-    radius: 16
-    border.color: roomScene.borderColor
-    border.width: 1
-
-    Column {
-      id: observerCol
-      anchors {
-        left: parent.left
-        right: parent.right
-        top: parent.top
-        topMargin: 5
-      }
-      spacing: 8
-      Text {
-        text: "旁观席"
-        color: Config.mutedColor
-        font.bold: true
-        font.pixelSize: 20
-        anchors.left: parent.left
-        anchors.leftMargin: 8
-        anchors.right: parent.right
-        height: 32
-
-        Text {
-          text: observerModel.count.toString()
-          height: 26
-          font.bold: true
-          font.pixelSize: 21
-          color: Config.mutedColor
-          anchors.right: parent.right
-          anchors.rightMargin: 7
-          horizontalAlignment: Text.AlignRight
-          verticalAlignment: Text.AlignBottom
-        }
-      }
-
-      Flickable {
-        id: observerFlickable
-        anchors.right: parent.right
-        width: 200
-        contentHeight: observerListView.height + 15
-        height: Math.min(observeArea.height - 98, contentHeight)
-        clip: true
-        ListView {
-          id: observerListView
-          model: observerModel
-          anchors.right: parent.right
-          anchors.rightMargin: 25
-          width: 54
-          y: 4
-          height: model.count * (54 + spacing) - 5
-          spacing: 15
-
-          delegate: WAvatar {
-            width: selected ? 64 : 54
-            height: selected ? 64 : 54
-            playerid: model.id
-            avatar: model.avatar
-            screenName: model.screenName
-            visible: model.screenName !== ""
-          }
-
-          add: Transition {
-            NumberAnimation { property: "opacity"; from: 0; to: 1; easing.type: Easing.OutCubic; duration: 200 }
-            NumberAnimation { property: "scale"; from: 0.5; to: 1; easing.type: Easing.OutBack; duration: 200 }
-          }
-
-          remove: Transition {
-            NumberAnimation { property: "opacity"; to: 0; easing.type: Easing.InCubic; duration: 200 }
-          }
-
-          move: Transition {
-            NumberAnimation { properties: "y"; easing.type: Easing.OutCubic; duration: 200 }
-          }
-
-          displaced: Transition {
-            NumberAnimation { properties: "y"; easing.type: Easing.OutCubic; duration: 200 }
-          }
-        }
-      }
-    }
-
-    ObserveButton {
-      id: observeBotton
-      width: 62; height: 34
-      anchors.horizontalCenter: parent.horizontalCenter
-      y: 60 + Math.min(observerListView.height, parent.height - 106)
-      visible: {
-        if (roomScene.isRoomObserver) return false;
-        let num = 0;
-        for (let i = 0; i < photoModel.count; i++) {
-          if (photos.itemAt(i).playerid > 0) {
-            num+=1;
-          }
-        }
-        return num > 1
-      }
-      onClicked: {
-        Cpp.notifyServer("SwitchToObserver", "");
-      }
-    }
-  }
-
-  // 旁观者等待提示
-  WBanner {
-    id: observerHint
-    width: 235
-    anchors {
-      left: roomArea.left
-      bottom: roomArea.bottom
-      bottomMargin: roomScene.isRoomObserver ? 15 : -200
-    }
-    text: Lua.tr("Waiting for game to start")
-
-    Behavior on anchors.bottomMargin {
-      NumberAnimation{ easing.type: Easing.OutCubic; duration: 300 }
-    }
-  }
-
-  // 将池
-  W.PopupLoader {
-    id: overviewDialog
-    width: Config.winWidth * 0.8
-    height: Config.winHeight * 0.9
+    closePolicy: Popup.CloseOnEscape
+    width: Config.winWidth
+    height: Config.winHeight
     anchors.centerIn: parent
     background: Rectangle {
-      color: Config.glassColor
-      radius: 5
-      border.color: Config.lineColor
-      border.width: 1
+      color: Config.surfaceColor
+      radius: 0
+      MouseArea {
+        anchors.fill: parent
+        acceptedButtons: Qt.AllButtons
+        hoverEnabled: true
+        onWheel: wheel => wheel.accepted = true
+      }
     }
+  }
+
+  // ==================== Three-Column Solid Layout (248 / flex / 168) ====================
+  RowLayout {
+    anchors.fill: parent
+    anchors.margins: 16
+    spacing: 14
+
+    // 1. Left 248px Room Settings Panel
+    Rectangle {
+      id: roomSettings
+      Layout.preferredWidth: 248
+      Layout.fillHeight: true
+      radius: 16
+      color: roomScene.bgColor
+      border.width: 1
+      border.color: roomScene.borderColor
+      clip: true
+
+      ColumnLayout {
+        anchors.fill: parent
+        spacing: 0
+
+        // 46px Header + Copyable #roomId Capsule
+        RowLayout {
+          Layout.fillWidth: true
+          Layout.preferredHeight: 46
+          Layout.leftMargin: 16
+          Layout.rightMargin: 14
+          spacing: 6
+
+          Text {
+            text: Lua.tr("Room Settings")
+            color: Config.surfaceTextColor
+            font.family: Config.fontBody
+            font.pixelSize: Config.uiFontSize(15)
+            font.weight: Font.Bold
+          }
+
+          Text {
+            text: "由房主配置"
+            color: Config.surfaceFaintTextColor
+            font.family: Config.fontBody
+            font.pixelSize: 11
+            elide: Text.ElideRight
+            Layout.fillWidth: true
+          }
+
+          Rectangle {
+            id: roomIdCapsule
+            objectName: "waitingRoomIdCapsule"
+            visible: roomScene.currentRoomId !== ""
+            Layout.preferredHeight: 24
+            Layout.preferredWidth: idCapRow.implicitWidth + 15
+            radius: 6
+            color: roomScene.roomIdCopied ? Config.successContainerColor
+                 : (idHover.hovered ? Config.primaryContainerColor : Config.surface2Color)
+            border.width: 1
+            border.color: roomScene.roomIdCopied ? Config.successColor
+                        : (idHover.hovered ? Config.primaryColor : Config.outlineVariantColor)
+
+            HoverHandler { id: idHover }
+            W.TapHandler { onTapped: roomScene.copyRoomId() }
+
+            RowLayout {
+              id: idCapRow
+              anchors.centerIn: parent
+              spacing: 4
+
+              Text {
+                text: "#" + roomScene.currentRoomId
+                color: roomScene.roomIdCopied ? Config.successColor
+                     : (idHover.hovered ? Config.primaryColor : Config.surfaceTextColor)
+                font.family: Config.fontMono
+                font.pixelSize: Config.uiFontSize(12)
+                font.weight: Font.DemiBold
+              }
+
+              W.UiIcon {
+                name: roomScene.roomIdCopied ? "check" : "copy"
+                size: 11
+                strokeWidth: 2.0
+                iconColor: roomScene.roomIdCopied ? Config.successColor
+                         : (idHover.hovered ? Config.primaryColor : Config.surfaceFaintTextColor)
+              }
+            }
+          }
+        }
+
+        Rectangle {
+          Layout.fillWidth: true
+          height: 1
+          color: Config.outlineVariantColor
+        }
+
+        RoomInfoContainer {
+          id: infoContainer
+          itemHeightScale: 4 / 3
+          Layout.fillWidth: true
+          Layout.fillHeight: true
+          showScrollBar: false
+          switchBackgroundColor: Config.footerSurfaceColor
+
+          onGeneralPoolRequested: {
+            overviewLoader.overviewSource = "LunarLtk.Pages";
+            overviewLoader.overviewType = "GeneralPool";
+            overviewDialog.open();
+          }
+          onCardPoolRequested: {
+            overviewLoader.overviewSource = "LunarLtk.Pages";
+            overviewLoader.overviewType = "CardPool";
+            overviewDialog.open();
+          }
+        }
+      }
+    }
+
+    // 2. Center Adaptive Seat Area Panel
+    Rectangle {
+      id: roomArea
+      Layout.fillWidth: true
+      Layout.fillHeight: true
+      radius: 16
+      color: roomScene.bgColor
+      border.width: 1
+      border.color: roomScene.borderColor
+      clip: true
+
+      ColumnLayout {
+        anchors.fill: parent
+        spacing: 0
+
+        // 50px Center Header
+        RowLayout {
+          id: topArea
+          Layout.fillWidth: true
+          Layout.preferredHeight: Config.touchUi ? Config.touchHeight + 10 : 50
+          Layout.leftMargin: 18
+          Layout.rightMargin: 18
+          spacing: 10
+
+          Text {
+            id: topAreaTitle
+            text: Lua.tr(Lua.client.settings?.gameMode ?? "")
+            color: Config.surfaceTextColor
+            font.family: Config.fontBody
+            font.pixelSize: Config.uiFontSize(18)
+            font.weight: Font.Bold
+          }
+
+          W.MTag {
+            tone: "gold"
+            mono: true
+            text: roomScene.occupiedSeats + " / " + roomScene.playerNum
+          }
+
+          Text {
+            text: roomScene.isFull ? "座位已满" : ((roomScene.playerNum - roomScene.occupiedSeats) + " 个空位")
+            color: Config.surfaceVarTextColor
+            font.family: Config.fontBody
+            font.pixelSize: Config.uiFontSize(12)
+          }
+
+          Item { Layout.fillWidth: true }
+
+          RowLayout {
+            spacing: 6
+
+            Rectangle {
+              width: 6
+              height: 6
+              radius: 3
+              color: roomScene.isAllReady ? Config.successColor : Config.primaryColor
+
+              Rectangle {
+                anchors.centerIn: parent
+                width: 12
+                height: 12
+                radius: 6
+                color: Qt.alpha(parent.color, 0.20)
+                z: -1
+              }
+            }
+
+            Text {
+              text: roomScene.isRoomObserver ? Lua.tr("Waiting for game to start")
+                  : (roomScene.isAllReady ? "全员已准备就绪" : "等待玩家加入…")
+              color: Config.surfaceFaintTextColor
+              font.family: Config.fontBody
+              font.pixelSize: Config.uiFontSize(12)
+            }
+          }
+
+          W.MButton {
+            id: menuButton
+            size: "sm"
+            variant: "outline-gold"
+            iconName: "list"
+            text: Lua.tr("Menu")
+            onClicked: roomScene.menuButtonClicked()
+          }
+        }
+
+        Rectangle {
+          Layout.fillWidth: true
+          height: 1
+          color: Config.outlineVariantColor
+        }
+
+        Flickable {
+          id: playerArea
+          Layout.fillWidth: true
+          Layout.fillHeight: true
+          clip: true
+          contentWidth: width
+          contentHeight: Math.max(height, seatGrid.height + 20)
+          boundsBehavior: Flickable.StopAtBounds
+          flickableDirection: Flickable.VerticalFlick
+          Controls.ScrollBar.vertical: W.CommonScrollBar {}
+
+          Grid {
+            id: seatGrid
+            columns: 4
+            x: 10
+            y: 10
+            width: Math.max(0, playerArea.width - 20)
+            spacing: 10
+
+            Repeater {
+              id: photos
+              model: photoModel
+
+              AvatarCardItem {
+                width: Math.max(0, Math.floor((seatGrid.width - (seatGrid.columns - 1) * seatGrid.spacing) / seatGrid.columns))
+                visible: !model.sealed
+                playerid: model.id
+                avatar: model.avatar
+                screenName: Config.hideScreenName
+                          ? (model.screenName ? (Lua.tr("Player") + (index + 1)) : "")
+                          : model.screenName
+                isOwner: model.isOwner
+                ready: model.ready
+                winGame: model.win
+                runGame: model.run
+                totalGame: model.total
+                gameTime: model.gameTime
+                onEmptySeatClicked: {
+                  if (RoomInvites.canInvite) {
+                    roomScene.invitePlayersRequested();
+                  } else if (roomScene.isOwner && !roomScene.isFull
+                             && Config.serverFeatures.includes("AddRobot") && roomScene.canAddRobot) {
+                    Cpp.notifyServer("AddRobot", "");
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        Rectangle {
+          Layout.fillWidth: true
+          height: 1
+          color: Config.outlineVariantColor
+        }
+
+        // Bottom Action Bar (.rc-foot)
+        RowLayout {
+          Layout.fillWidth: true
+          Layout.preferredHeight: Config.touchUi ? Config.touchHeight + 12 : 56
+          Layout.leftMargin: 18
+          Layout.rightMargin: 18
+          spacing: 8
+
+          Item { Layout.fillWidth: true }
+
+          W.MButton {
+            visible: Cpp.quickStartMode !== ""
+            text: "添加旁观者"
+            onClicked: roomScene.addObserver(null, [-observerModel.count - 11, "test", "huanggai"])
+          }
+
+          W.MButton {
+            visible: roomScene.isRoomObserver && !roomScene.isFull
+            iconName: "user"
+            text: Lua.tr("Take Seat")
+            enabled: !roomScene.isFull
+            onClicked: Cpp.notifyServer("SwitchToPlayer", "")
+          }
+
+          W.MButton {
+            iconName: "chat"
+            text: Lua.tr("Chat")
+            onClicked: Mediator.notify(roomScene, Command.IWantToChat)
+          }
+
+          W.MButton {
+            visible: roomScene.isOwner && roomScene.canChangeRoom
+            iconName: "sliders"
+            text: Lua.tr("Change Room Config")
+            onClicked: {
+              room_drawer.sourceComponent = Qt.createComponent("../Lobby/CreateRoom.qml");
+              if (room_drawer.item) room_drawer.item.isChangeRoom = true;
+              room_drawer.open();
+              Config.observing = false;
+              Config.replaying = false;
+            }
+          }
+
+          W.MButton {
+            id: kickOwner
+            objectName: "waitingKickOwner"
+            variant: "danger"
+            text: Lua.tr("Kick Owner")
+            visible: roomScene.canKickOwner && roomScene.isFull && !roomScene.isOwner && !roomScene.isRoomObserver
+            onClicked: {
+              if (!visible || !enabled || roomScene.isRoomObserver || roomScene.isOwner || !roomScene.isAllReady) return;
+              for (let i = 0; i < roomScene.playerNum; i++) {
+                const item = photoModel.get(i);
+                if (item.isOwner) {
+                  roomScene.sendDanmu(Lua.tr("Owner %1 Kicked by %2").arg(item.screenName).arg(Self.screenName));
+                  Cpp.notifyServer("KickPlayer", Math.floor(item.id));
+                }
+              }
+            }
+          }
+
+          W.MButton {
+            id: roomInviteButton
+            objectName: "waitingRoomInviteButton"
+            visible: RoomInvites.canInvite
+            variant: roomScene.isOwner ? "default" : "gold"
+            iconName: "users"
+            text: Lua.tr("Invite Players")
+            onClicked: roomScene.invitePlayersRequested()
+          }
+
+          W.MButton {
+            visible: !roomScene.isOwner && !roomScene.isRoomObserver
+            variant: roomScene.isReady ? "default" : "gold"
+            iconName: roomScene.isReady ? "close" : "check"
+            text: roomScene.isReady ? Lua.tr("Cancel Ready") : Lua.tr("Ready")
+            enabled: !opTimer.running
+            onClicked: {
+              opTimer.start();
+              Cpp.notifyServer("Ready", "");
+            }
+          }
+
+          W.MButton {
+            id: ownerAction
+            objectName: roomScene.isFull ? "waitingStartGame" : "waitingAddRobot"
+            visible: roomScene.isOwner && !roomScene.isRoomObserver && roomScene.playerNum > 0
+            variant: "gold"
+            Layout.preferredWidth: Config.touchUi ? 156 : 136
+            Layout.minimumWidth: Layout.preferredWidth
+            Layout.maximumWidth: Layout.preferredWidth
+            iconName: roomScene.isFull ? "play" : "gamepad"
+            text: Lua.tr(roomScene.isFull ? "Start Game" : "Add Robot")
+            enabled: roomScene.isFull ? roomScene.isAllReady
+                                      : Config.serverFeatures.includes("AddRobot") && roomScene.canAddRobot
+            // 加入最后一名玩家时，手指松开不能意外开局。
+            property bool fullOnPress: false
+            onPressed: fullOnPress = roomScene.isFull
+            onClicked: {
+              if (!visible || !enabled || fullOnPress !== roomScene.isFull) return;
+              Cpp.notifyServer(roomScene.isFull ? "StartGame" : "AddRobot", "");
+            }
+            MouseArea {
+              anchors.fill: parent
+              acceptedButtons: Qt.RightButton
+              enabled: ownerAction.enabled && !roomScene.isFull
+              onClicked: {
+                const free = roomScene.playerNum - roomScene.occupiedSeats;
+                for (let i = 0; i < free && roomScene.canAddRobot; i++)
+                  Cpp.notifyServer("AddRobot", "");
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // 3. Right 168px Spectators Panel
+    Rectangle {
+      id: observeArea
+      Layout.preferredWidth: 168
+      Layout.fillHeight: true
+      radius: 16
+      color: roomScene.bgColor
+      border.width: 1
+      border.color: roomScene.borderColor
+      clip: true
+
+      ColumnLayout {
+        anchors.fill: parent
+        spacing: 0
+
+        RowLayout {
+          Layout.fillWidth: true
+          Layout.preferredHeight: 46
+          Layout.leftMargin: 16
+          Layout.rightMargin: 14
+          spacing: 8
+
+          Text {
+            text: "旁观席"
+            color: Config.surfaceTextColor
+            font.family: Config.fontBody
+            font.pixelSize: Config.uiFontSize(15)
+            font.weight: Font.Bold
+          }
+
+          Item { Layout.fillWidth: true }
+
+          W.MTag {
+            tone: "gold"
+            mono: true
+            text: String(observerModel.count)
+          }
+        }
+
+        Rectangle {
+          Layout.fillWidth: true
+          height: 1
+          color: Config.outlineVariantColor
+        }
+
+        Item {
+          visible: observerModel.count === 0
+          Layout.fillWidth: true
+          Layout.fillHeight: true
+
+          Column {
+            anchors.centerIn: parent
+            width: parent.width
+            spacing: 8
+            Rectangle {
+              anchors.horizontalCenter: parent.horizontalCenter
+              width: 44
+              height: 44
+              radius: 22
+              color: Config.surface2Color
+
+              W.UiIcon {
+                anchors.centerIn: parent
+                name: "eye"
+                size: 18
+                iconColor: Config.surfaceFaintTextColor
+              }
+            }
+
+            Text {
+              anchors.horizontalCenter: parent.horizontalCenter
+              text: "暂无旁观玩家"
+              color: Config.surfaceVarTextColor
+              font.family: Config.fontBody
+              font.pixelSize: Config.uiFontSize(12)
+              font.weight: Font.Medium
+            }
+
+            Text {
+              anchors.horizontalCenter: parent.horizontalCenter
+              text: "旁观者不占用座位"
+              color: Config.surfaceFaintTextColor
+              font.family: Config.fontBody
+              font.pixelSize: Config.uiFontSize(12)
+            }
+          }
+        }
+
+        // Observer list
+        ListView {
+          id: observerListView
+          visible: observerModel.count > 0
+          Layout.fillWidth: true
+          Layout.fillHeight: true
+          Layout.margins: 10
+          clip: true
+          spacing: 8
+          model: observerModel
+          Controls.ScrollBar.vertical: W.CommonScrollBar {}
+
+          delegate: Item {
+            width: observerListView.width
+            height: observerAvatar.height + observerName.implicitHeight + 5
+            visible: model.screenName !== ""
+
+            PlayerActions {
+              id: observerActions
+              observer: true
+              playerid: model.id
+              screenName: model.screenName
+              x: -width - 6
+            }
+            MouseArea {
+              anchors.fill: parent
+              acceptedButtons: Qt.LeftButton | Qt.RightButton
+              onClicked: if (observerActions.hasPlayer) roomScene.areaHandler.show(observerActions)
+            }
+
+            Avatar {
+              id: observerAvatar
+              anchors.horizontalCenter: parent.horizontalCenter
+              width: 54
+              height: 54
+              general: model.avatar
+            }
+
+            Text {
+              id: observerName
+              anchors.top: observerAvatar.bottom
+              anchors.topMargin: 5
+              width: parent.width
+              horizontalAlignment: Text.AlignHCenter
+              text: Config.hideScreenName ? "旁观者" : model.screenName
+              textFormat: Text.PlainText
+              color: Config.surfaceTextColor
+              font.family: Config.fontBody
+              font.pixelSize: Config.uiFontSize(12)
+              font.weight: Font.Medium
+              elide: Text.ElideRight
+            }
+          }
+        }
+
+        Rectangle {
+          visible: !roomScene.isRoomObserver && roomScene.humanSeats > 1
+          Layout.fillWidth: true
+          height: 1
+          color: Config.outlineVariantColor
+        }
+
+        Item {
+          visible: !roomScene.isRoomObserver && roomScene.humanSeats > 1
+          Layout.fillWidth: true
+          Layout.preferredHeight: Config.touchUi ? Config.touchHeight + 10 : 46
+
+          W.MButton {
+            anchors.centerIn: parent
+            size: "sm"
+            iconName: "eye"
+            text: "转为旁观"
+            onClicked: Cpp.notifyServer("SwitchToObserver", "")
+          }
+        }
+      }
+    }
+  }
+
+  // General / Card Pool Dialog
+  W.PopupLoader {
+    id: overviewDialog
+    width: Config.winWidth * 0.88
+    height: Config.winHeight * 0.90
+    anchors.centerIn: parent
     Loader {
       id: overviewLoader
       property string overviewSource: "LunarLtk.Pages"
       property string overviewType: "GeneralPool"
+      active: overviewDialog.visible
       anchors.centerIn: parent
       width: parent.width / Config.winScale
       height: parent.height / Config.winScale
       scale: Config.winScale
-      sourceComponent: Qt.createComponent(overviewSource, overviewType + "Overview")
+      sourceComponent: active ? Qt.createComponent(overviewSource, overviewType + "Overview") : null
     }
   }
 
-  // 全局点击监视
+  // Global tap catcher for closing AvatarCardItem popover
   MouseArea {
     id: globalTapHandler
     anchors.fill: parent
@@ -577,17 +715,17 @@ W.PageBase {
     property var tmpY
     onClicked: closeItem()
     function show(item) {
-      item?.show()
+      if (tmpItem) closeItem();
+      item?.show();
       tmpItem = item;
       tmpZ = item.z;
       tmpParent = item.parent;
       tmpX = item.x;
       tmpY = item.y;
-      // 换 parent 前做坐标转换，保持屏幕位置不变
       const newPos = item.parent.mapToItem(roomScene, item.x, item.y);
       item.parent = roomScene;
-      item.x = newPos.x;
-      item.y = newPos.y;
+      item.x = Qt.binding(() => Math.min(roomScene.width - item.width - 12, Math.max(12, newPos.x)));
+      item.y = Qt.binding(() => Math.min(roomScene.height - item.height - 12, Math.max(12, newPos.y)));
       item.z = z + 1;
       visible = true;
     }
@@ -604,11 +742,10 @@ W.PageBase {
         tmpX = null;
         tmpY = null;
       }
-      visible = false
+      visible = false;
     }
   }
 
-  // 弹幕
   Danmu {
     id: danmu
     width: parent.width
@@ -616,30 +753,23 @@ W.PageBase {
 
   function sendDanmu(msg) {
     danmu.sendLog(msg);
-    ClientInstance.notifyServer(
-      "Chat",
-      {
-        type: 2,
-        msg: msg,
-      }
-    );
+    ClientInstance.notifyServer("Chat", {
+      type: 2,
+      msg: msg,
+    });
   }
 
-  // TODO 扬了这玩意
   function givePresent(tp, pid) {
-    ClientInstance.notifyServer(
-    "Chat",
-    {
+    ClientInstance.notifyServer("Chat", {
       type: 2,
       msg: "$@" + tp + ":" + pid
-    }
-    );
+    });
   }
 
   function getPhotoModel(id) {
     for (let i = 0; i < playerNum; i++) {
       const item = photoModel.get(i);
-      if (item.id === id) {
+      if (item?.id === id && item.screenName) {
         return item;
       }
     }
@@ -649,7 +779,7 @@ W.PageBase {
   function getPhoto(id) {
     for (let i = 0; i < playerNum; i++) {
       const item = photoModel.get(i);
-      if (item.id === id) {
+      if (item?.id === id && item.screenName) {
         return photos.itemAt(i);
       }
     }
@@ -657,15 +787,13 @@ W.PageBase {
   }
 
   function getPhotoOrObserver(id) {
-    for (let i = 0; i < playerNum; i++) {
-      const item = photoModel.get(i);
-      if (item.id === id) {
-        return photos.itemAt(i);
-      }
-    }
+    const seat = getPhoto(id);
+    if (seat) return seat;
     for (let i = 0; i < observerModel.count; i++) {
       if (observerModel.get(i).id === id) {
-        return observerListView.itemAtIndex(i);
+        const row = observerListView.itemAtIndex(i);
+        return row && row.y + row.height > observerListView.contentY &&
+            row.y < observerListView.contentY + observerListView.height ? row : observeArea;
       }
     }
     return undefined;
@@ -689,14 +817,19 @@ W.PageBase {
   }
 
   function checkAllReady() {
-    let allReady = true;
+    let occupied = 0;
+    let humans = 0;
+    let allReady = playerNum > 0;
     for (let i = 0; i < playerNum; i++) {
       const item = photoModel.get(i);
-      if (!item.isOwner && !item.ready) {
-        allReady = false;
-        break;
-      }
+      if (!item.screenName) continue;
+      occupied++;
+      if (item.id > 0) humans++;
+      if (!item.isOwner && !item.ready) allReady = false;
     }
+    roomScene.occupiedSeats = occupied;
+    roomScene.humanSeats = humans;
+    allReady = allReady && occupied === playerNum;
     roomScene.isAllReady = allReady;
 
     if (allReady && roomScene.isOwner && !isRoomObserver && Cpp.quickStartMode) {
@@ -721,27 +854,22 @@ W.PageBase {
 
   function setRoomOwner(sender, data) {
     if (Number.isSafeInteger(data[1]) && data[1] > 0) roomScene.serverRoomId = String(data[1]);
-    // jsonData: int uid of the owner
     const uid = data[0];
-
-    roomScene.isOwner = (Self.id === uid);
-
-    const model = getPhotoModel(uid);
-    if (typeof(model) !== "undefined") {
-      model.isOwner = true;
+    roomScene.isOwner = !isRoomObserver && (Self.id === uid);
+    for (let i = 0; i < photoModel.count; i++) {
+      const model = photoModel.get(i);
+      model.isOwner = model.id === uid;
     }
-
     checkAllReady();
+    updateKickOwnerTimer(true);
   }
 
   function readyChanged(sender, data) {
     const id = data[0];
     const ready = data[1];
-
     if (id === Self.id) {
       roomScene.isReady = !!ready;
     }
-
     const model = getPhotoModel(id);
     if (typeof(model) !== "undefined") {
       model.ready = ready ? true : false;
@@ -750,10 +878,9 @@ W.PageBase {
   }
 
   function addPlayer(sender, data) {
-    // jsonData: int id, string screenName, string avatar, bool ready
     for (let i = 0; i < playerNum; i++) {
       const item = photoModel.get(i);
-      if (item.id === -1) {
+      if (!item.screenName) {
         const uid = data[0];
         const name = data[1];
         const avatar = data[2];
@@ -766,24 +893,17 @@ W.PageBase {
         item.avatar = avatar;
         item.ready = ready;
         item.sealed = false;
-        item.gameTime = gameTime;
+        item.gameTime = gameTime ?? 0;
+        item.total = item.win = item.run = 0;
 
         checkAllReady();
-
-        if (getPhoto(-1)) {
-          roomScene.isFull = false;
-        } else {
-          roomScene.isFull = true;
-        }
         roomScene.playersAltered = true;
-
         return;
       }
     }
   }
 
   function removePlayer(sender, data) {
-    // jsonData: int uid
     const uid = data[0];
     const model = getPhotoModel(uid);
     if (typeof(model) !== "undefined") {
@@ -792,7 +912,8 @@ W.PageBase {
       model.avatar = "";
       model.general = "";
       model.isOwner = false;
-      roomScene.isFull = false;
+      model.ready = false;
+      checkAllReady();
       roomScene.playersAltered = true;
     }
   }
@@ -800,7 +921,6 @@ W.PageBase {
   function resetPhotos() {
     photoModel.clear();
     if (roomScene.isRoomObserver) {
-      // 旁观者不占座位
       for (let i = 0; i < 10; i++) {
         photoModel.append({
           id: -1,
@@ -817,7 +937,6 @@ W.PageBase {
           gameTime: 0
         });
       }
-      // 把自己加入旁观列表
       addObserver(null, [Self.id, Self.screenName, Self.avatar]);
     } else {
       const gt = Lua.evaluate(`Self.player:getTotalGameTime()`);
@@ -841,10 +960,11 @@ W.PageBase {
 
     checkCanAddRobot();
     checkAllReady();
-    isFull = !getPhoto(-1);
   }
 
   function loadPlayerData(sender) {
+    roomScene.isOwner = false;
+    roomScene.isReady = false;
     const datalist = Lua.evaluate(`table.map(ClientInstance.players, function(p)
     local cp = p.player
     local gameData = cp:getGameData()
@@ -873,7 +993,7 @@ W.PageBase {
     resetPhotos();
 
     for (const d of datalist) {
-      if (d.id === Self.id) {
+      if (d.id === Self.id && !isRoomObserver) {
         roomScene.isOwner = d.isOwner;
       } else {
         addPlayer(null, [d.id, d.name, d.avatar, d.ready, d.gameTime]);
@@ -884,7 +1004,7 @@ W.PageBase {
       model.total = d.total;
       model.win = d.win;
       model.run = d.run;
-      model.gameTime = d.gameTime
+      model.gameTime = d.gameTime;
     }
 
     for (const d of obdatalist) {
@@ -904,15 +1024,40 @@ W.PageBase {
     kickOwnerTimer.stop();
     Backend.playSound("./audio/system/gamestart");
 
-    let data ;
+    let data;
     const boardgame = Lua.evaluate(`Fk:getBoardGame(ClientInstance.settings.gameMode).name`);
     const ui_config = Config.enabledUIPackages[boardgame];
-    if (ui_config !== undefined && ui_config !== "default" && Lua.evaluate(`not not Fk:getUIPackage("${ui_config}")`)) {
-      data = Lua.evaluate(`Fk.ui_packages["${ui_config}"].page`)
+    const hasUIPackage = Lua.fn(`function(name)
+      return Fk:getUIPackage(name) ~= nil
+    end`);
+    const getUIPackagePage = Lua.fn(`function(name)
+      return Fk.ui_packages[name].page
+    end`);
+    if (ui_config !== undefined && ui_config !== "default" && hasUIPackage(ui_config)) {
+      data = getUIPackagePage(ui_config);
     } else {
-      data = Lua.evaluate(`Fk:getBoardGame(ClientInstance.settings.gameMode).page`)
+      data = Lua.evaluate(`Fk:getBoardGame(ClientInstance.settings.gameMode).page`);
     }
     App.changeRoomPage(data);
+  }
+
+  function resizeSeats(capacity) {
+    if (capacity < playerNum) {
+      let next = 0;
+      for (let i = 0; i < photoModel.count; i++) {
+        if (!photoModel.get(i).screenName) continue;
+        if (next !== i) photoModel.move(i, next, 1);
+        next++;
+      }
+    }
+    for (let i = 0; i < photoModel.count; i++) {
+      const item = photoModel.get(i);
+      item.seatNumber = i + 1;
+      item.sealed = i >= capacity;
+      item.ready = false;
+    }
+    roomScene.isReady = false;
+    playerNum = capacity;
   }
 
   function changeRoomConfig(_, data) {
@@ -927,27 +1072,20 @@ W.PageBase {
     if (roomSettings.roomId !== undefined) {
       displayName += "[{id}]".replace("{id}", roomSettings.roomId);
     }
-    Config.headerName = Lua.tr("Current room: %1").arg(displayName);
+    Config.headerName = displayName;
 
-    playerNum = Config.roomCapacity;
-    for (let i = 0; i < 10; i++) {
-      photoModel.get(i).sealed = i >= playerNum;
-    }
+    resizeSeats(Config.roomCapacity);
     infoContainer.setDataList();
 
     checkAllReady();
     checkCanAddRobot();
-    if (getPhoto(-1)) {
-      isFull = false;
-    } else {
-      isFull = true;
-    }
+    updateKickOwnerTimer(true);
 
     App.showToast(Lua.tr("$RoomConfigChanged"));
   }
 
   function autoAddRobot() {
-    const robotNum = playerNum - 1
+    const robotNum = playerNum - 1;
     if (Cpp.quickStartMode !== "") {
       for (let i = 0; i < robotNum; i++) Cpp.notifyServer("AddRobot", "");
     }
@@ -963,6 +1101,7 @@ W.PageBase {
 
   function removeObserver(sender, data) {
     const uid = data[0];
+    if (globalTapHandler.tmpItem?.playerid === uid) globalTapHandler.closeItem();
     for (let i = 0; i < observerModel.count; i++) {
       if (observerModel.get(i).id === uid) {
         observerModel.remove(i);
@@ -972,9 +1111,9 @@ W.PageBase {
   }
 
   function handleSwitchToPlayer(_, data) {
-    // TODO: 应该不能这么草率，下同，还没仔细思考
     const uid = data[0];
     const dat = { id: uid };
+    if (globalTapHandler.tmpItem?.playerid === uid) globalTapHandler.closeItem();
     for (let i = 0; i < observerModel.count; i++) {
       const model = observerModel.get(i);
       if (model.id === uid) {
@@ -985,7 +1124,7 @@ W.PageBase {
       }
     }
 
-    addPlayer(_, [ dat.id, dat.screenName, dat.avatar, false ]);
+    addPlayer(_, [dat.id, dat.screenName, dat.avatar, false]);
 
     if (uid == Cpp.self.id) {
       Config.observing = false;
@@ -996,14 +1135,15 @@ W.PageBase {
     const uid = data[0];
     const model = getPhotoModel(uid);
     if (typeof(model) !== "undefined") {
-      addObserver(_, [ model.id, model.screenName, model.avatar ]);
+      addObserver(_, [model.id, model.screenName, model.avatar]);
 
       model.id = -1;
       model.screenName = "";
       model.avatar = "";
       model.general = "";
       model.isOwner = false;
-      roomScene.isFull = false;
+      model.ready = false;
+      checkAllReady();
       roomScene.playersAltered = true;
     }
 
@@ -1015,17 +1155,13 @@ W.PageBase {
   Component.onCompleted: {
     addCallback(Command.UpdateGameData, updateGameData);
     addCallback(Command.RoomOwner, setRoomOwner);
-
     addCallback(Command.ReadyChanged, readyChanged);
     addCallback(Command.AddPlayer, addPlayer);
     addCallback(Command.RemovePlayer, removePlayer);
-
     addCallback(Command.StartGame, startGame);
     addCallback(Command.BackToRoom, loadPlayerData);
     addCallback(Command.RestartGame, restartGame);
-
     addCallback(Command.ChangeRoom, changeRoomConfig);
-
     addCallback("SwitchToPlayer", handleSwitchToPlayer);
     addCallback("SwitchToObserver", handleSwitchToObserver);
 
@@ -1036,7 +1172,6 @@ W.PageBase {
 
     if (roomScene.isRoomObserver) {
       App.showToast(Lua.tr("$EnterRoomObserve"));
-      // 从EnterRoom数据中读取已有玩家列表(必须在resetPhotos之后)
       const playerList = Lua.client.settings._players;
       if (playerList) {
         for (const p of playerList) {
@@ -1044,7 +1179,6 @@ W.PageBase {
           if (p[5]) setRoomOwner(null, [p[0]]);
         }
       }
-      // 从EnterRoom数据中同步已有旁观者列表
       const observerList = Lua.client.settings._observers;
       if (observerList) {
         for (const o of observerList) {

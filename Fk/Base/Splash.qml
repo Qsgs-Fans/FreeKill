@@ -2,207 +2,184 @@
 
 import QtQuick
 import QtQuick.Layouts
-
 import Fk
+import Fk.Widgets as W
 
-Rectangle {
+Item {
   id: splash
-  color: Config.panelColor
   z: 100
+  focus: true
 
   property bool loading: true
   property alias animationRunning: animation.running
+  property bool clickable: false
 
   signal disappearing
   signal disappeared
 
-  Grid {
-    id: main
+  W.SceneCanvas {
+    anchors.fill: parent
+  }
+
+  Timer {
+    interval: 650
+    repeat: false
+    running: true
+    onTriggered: splash.clickable = true
+  }
+
+  ColumnLayout {
+    id: lockupCol
     anchors.centerIn: parent
-    rows: splash.width >= splash.height ? 1 : 2
-    columns: splash.width >= splash.height ? 2 : 1
-    horizontalItemAlignment: Grid.AlignHCenter
-    verticalItemAlignment: Grid.AlignVCenter
-    spacing: 25
+    anchors.verticalCenterOffset: -14
+    spacing: 18
+    opacity: 0
 
-    Image {
-      id: logo
-      source: Cpp.path + "/image/icon.png"
-      width: 120
-      height: width
-      opacity: 0
-    }
+    RowLayout {
+      Layout.alignment: Qt.AlignHCenter
+      spacing: 20
 
-    Column {
-      spacing: 6
-
-      Text {
-        id: fktext
-        text: qsTr("FreeKill")
-        color: Config.inkColor
-        font.pixelSize: 54
-        font.bold: true
-        opacity: 0
+      Image {
+        Layout.preferredWidth: 120
+        Layout.preferredHeight: 120
+        source: Cpp.path + "/image/icon.png"
+        fillMode: Image.PreserveAspectFit
+        mipmap: true
       }
 
-      RowLayout {
-        width: parent.width
-        spacing: 8
+      Text {
+        text: "新月杀"
+        color: Config.surfaceTextColor
+        font.family: Config.fontBody
+        font.pixelSize: 54
+        font.weight: Font.Bold
+        font.letterSpacing: 4
+      }
+    }
 
-        Text {
-          id: free
-          text: qsTr("Free")
-          color: Config.accentColor
-          font.pixelSize: 20
-          opacity: 0
-          Layout.alignment: Qt.AlignVCenter | Qt.AlignHCenter
-        }
+    RowLayout {
+      Layout.alignment: Qt.AlignHCenter
+      spacing: 10
 
-        Text {
-          id: open
-          text: qsTr("Open")
-          color: Config.accentColor
-          font.pixelSize: 20
-          opacity: 0
-          Layout.alignment: Qt.AlignVCenter | Qt.AlignHCenter
-        }
-
-        Text {
-          id: flexible
-          text: qsTr("Flexible")
-          color: Config.accentColor
-          font.pixelSize: 20
-          opacity: 0
-          Layout.alignment: Qt.AlignVCenter | Qt.AlignHCenter
-        }
+      Text {
+        text: "自由"
+        color: Config.primaryColor
+        font.family: Config.fontBody
+        font.pixelSize: 14
+        font.weight: Font.Medium
+        font.letterSpacing: 4
+      }
+      Text {
+        text: "·"
+        color: Config.surfaceFaintTextColor
+        font.family: Config.fontBody
+        font.pixelSize: 14
+      }
+      Text {
+        text: "开放"
+        color: Config.primaryColor
+        font.family: Config.fontBody
+        font.pixelSize: 14
+        font.weight: Font.Medium
+        font.letterSpacing: 4
+      }
+      Text {
+        text: "·"
+        color: Config.surfaceFaintTextColor
+        font.family: Config.fontBody
+        font.pixelSize: 14
+      }
+      Text {
+        text: "可拓展"
+        color: Config.primaryColor
+        font.family: Config.fontBody
+        font.pixelSize: 14
+        font.weight: Font.Medium
+        font.letterSpacing: 4
       }
     }
   }
 
   Text {
-    id: text
+    id: pressHint
     text: qsTr("Press Any Key...")
-    color: Config.accentColor
+    color: Config.surfaceFaintTextColor
+    font.family: Config.fontBody
+    font.pixelSize: 13
+    font.letterSpacing: 1
     opacity: 0
-    font.pointSize: 15
-    horizontalAlignment: Text.AlignHCenter
     anchors.horizontalCenter: parent.horizontalCenter
-    y: (main.y + main.height + parent.height - height) / 2
+    anchors.bottom: parent.bottom
+    anchors.bottomMargin: 52
+
     SequentialAnimation on opacity {
-      id: textAni
+      id: breatheAni
       running: false
       loops: Animation.Infinite
-      NumberAnimation {
-        from: 0; to: 1; duration: 1600
-        easing.type: Easing.InOutQuad
-      }
-      NumberAnimation {
-        from: 1; to: 0; duration: 1600
-        easing.type: Easing.InOutQuad
-      }
+      NumberAnimation { from: 0.38; to: 0.95; duration: 1200; easing.type: Easing.InOutSine }
+      NumberAnimation { from: 0.95; to: 0.38; duration: 1200; easing.type: Easing.InOutSine }
     }
+  }
+
+  Text {
+    anchors.left: parent.left
+    anchors.bottom: parent.bottom
+    anchors.leftMargin: 20
+    anchors.bottomMargin: 16
+    text: "新月杀 v" + Cpp.version
+    color: Config.surfaceFaintTextColor
+    font.family: Config.fontBody
+    font.pixelSize: 11
   }
 
   SequentialAnimation {
     id: animation
     running: true
 
-    PauseAnimation {
-      duration: 400
-    }
-
-    ParallelAnimation {
-      NumberAnimation {
-        target: fktext
-        property: "opacity"
-        duration: 500
-        easing.type: Easing.InOutQuad
-        to: 1
-      }
-
-      NumberAnimation {
-        target: logo
-        property: "opacity"
-        duration: 500
-        easing.type: Easing.InOutQuad
-        to: 1
-      }
-    }
+    PauseAnimation { duration: 180 }
 
     NumberAnimation {
-      target: free
+      target: lockupCol
       property: "opacity"
-      duration: 400
-      easing.type: Easing.InOutQuad
+      from: 0
       to: 1
+      duration: 460
+      easing.type: Easing.OutCubic
     }
 
-    NumberAnimation {
-      target: open
-      property: "opacity"
-      duration: 400
-      easing.type: Easing.InOutQuad
-      to: 1
-    }
-
-    NumberAnimation {
-      target: flexible
-      property: "opacity"
-      duration: 400
-      easing.type: Easing.InOutQuad
-      to: 1
-    }
-
-
-    ScriptAction { script: textAni.start(); }
-
+    ScriptAction { script: breatheAni.start() }
     PropertyAction { target: splash; property: "loading"; value: false }
   }
 
-  /**
-  Text {
-    text: "常用联机IP：175.178.66.93\n新月杀联机交流群：531553435"
-    font.pixelSize: 20
-    anchors.bottom: parent.bottom
-    anchors.bottomMargin: 20
-    anchors.right: parent.right
-    anchors.rightMargin: 20
-    horizontalAlignment: Text.AlignRight
-  }
-  **/
-
-  //--------------------Disappear--------------
-  Behavior on opacity {
-    SequentialAnimation {
-      NumberAnimation { duration: 1200; easing.type: Easing.InOutQuad }
-      ScriptAction { script: disappeared() }
+  SequentialAnimation {
+    id: exitAnim
+    running: false
+    NumberAnimation {
+      target: splash
+      property: "opacity"
+      to: 0
+      duration: 360
+      easing.type: Easing.InOutCubic
     }
+    ScriptAction { script: splash.disappeared() }
   }
+
   MouseArea {
     acceptedButtons: Qt.AllButtons
     anchors.fill: parent
     onClicked: {
-      disappear();
+      if (splash.clickable) splash.disappear();
     }
   }
 
-  Keys.onPressed: {
-    disappear();
-    event.accepted = true
-  }
-
-  NumberAnimation {
-    id: logoMover
-    target: logo
-    property: "x"
-    to: -splash.width
-    duration: 1000
-    easing.type: Easing.InOutQuad
+  Keys.onPressed: (event) => {
+    if (splash.clickable) splash.disappear();
+    event.accepted = true;
   }
 
   function disappear() {
+    if (exitAnim.running) return;
     disappearing();
-    logoMover.start();
-    opacity = 0;
+    exitAnim.start();
   }
 }

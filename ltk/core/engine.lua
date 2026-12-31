@@ -663,6 +663,25 @@ function Engine:getAllGenerals(except)
   return result
 end
 
+-- 建房数据来自客户端，只接受当前已注册且允许禁用的完整牌名，忽略重复和失效项。
+function Engine:validateDisabledCards(names)
+  local result, seen = {}, {}
+  if type(names) ~= "table" then return result end
+  for _, name in ipairs(names) do
+    local card = type(name) == "string" and self.all_card_types[name]
+    if card and card.can_disable and not seen[name] then
+      seen[name] = true
+      table.insert(result, name)
+    end
+  end
+  return result
+end
+
+-- 按 name 而非 trueName 判断，避免误禁同族牌。
+function Engine:isCardDisabled(card)
+  return card and card.can_disable and table.contains(self:currentRoom().disabled_cards or Util.DummyTable, card.name)
+end
+
 --- 获取当前已经启用的所有卡牌。
 ---@param except? integer[] @ 特别指定要排除在外的id列表
 ---@return integer[] @ 所有卡牌id的列表
@@ -670,7 +689,7 @@ function Engine:getAllCardIds(except)
   local result = {}
   for _, card in ipairs(self.cards) do
     if card.package and not (except and table.contains(except, card.id)) then
-      if not table.contains(self:currentRoom().disabled_packs, card.package.name) then
+      if not self:isCardDisabled(card) and not table.contains(self:currentRoom().disabled_packs, card.package.name) then
         table.insert(result, card.id)
       end
     end
@@ -688,7 +707,8 @@ function Engine:getAllCardNames(card_type, true_name, is_derived)
   local all_names = {}
   local basic, equip, normal_trick, delayed_trick = {}, {}, {}, {}
   for _, card in ipairs(self.cards) do
-    if not table.contains(self:currentRoom().disabled_packs, card.package.name) and (not card.is_derived or is_derived) then
+    if not self:isCardDisabled(card) and not table.contains(self:currentRoom().disabled_packs, card.package.name)
+      and (not card.is_derived or is_derived) then
       if card.type == Card.TypeBasic then
         table.insertIfNeed(basic, true_name and card.trueName or card.name)
       elseif card.type == Card.TypeEquip then

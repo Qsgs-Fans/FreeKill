@@ -758,7 +758,7 @@ end
 
 --- 增加玩家使用特定技能分支的历史次数。
 ---@param skill_name string @ 技能名
----@param branch string @ 技能分支名，不写则默认改变某技能**所有分支**的历史次数
+---@param branch string @ 技能分支名
 ---@param num? integer @ 次数 默认1
 function Player:addSkillBranchUseHistory(skill_name, branch, num)
   num = num or 1
@@ -1724,20 +1724,6 @@ function Player:isFemale()
   return self.gender == General.Female or self.gender == General.Bigender
 end
 
---- 是否为友方
----@param to Player @ 待判断的角色
----@return boolean
-function Player:isFriend(to)
-  return Fk.game_modes[Fk:currentRoom():getSettings('gameMode')]:friendEnemyJudge(self, to)
-end
-
---- 是否为敌方
----@param to Player @ 待判断的角色
----@return boolean
-function Player:isEnemy(to)
-  return not Fk.game_modes[Fk:currentRoom():getSettings('gameMode')]:friendEnemyJudge(self, to)
-end
-
 --- 获得队友
 ---@param include_self? boolean @ 是否包括自己。默认是
 ---@param include_dead? boolean @ 是否包括死亡角色。默认否
@@ -1811,12 +1797,20 @@ function Player:setSkin(skins)
   self.skins = skins or {}
 end
 
+---@return "green" | "yellow" | "red"
+function Player:getHpColor()
+  local r = self.hp * 3
+  return r > 2 * self.maxHp and "green" or r > self.maxHp and "yellow" or "red"
+end
+
 function Player:serialize()
   local o = basePlayer.serialize(self)
 
   o.card_history = self.cardUsedHistory
   o.skill_history = self.skillUsedHistory
   o.skills = table.map(self.player_skills, Util.NameMapper)
+  o.fake_skills = table.map(rawget(self, "_manually_fake_skills") or self._fake_skills, Util.NameMapper)
+  o.prelighted_skills = table.map(rawget(self, "prelighted_skills") or {}, Util.NameMapper)
   o.player_cards = self.player_cards
   o.special_cards = self.special_cards
   o.buddy_list = self.buddy_list
@@ -1831,6 +1825,17 @@ function Player:deserialize(o)
   self.cardUsedHistory = o.card_history
   self.skillUsedHistory = o.skill_history
   for _, sname in ipairs(o.skills) do self:addSkill(sname) end
+  self._manually_fake_skills = {}
+  for _, sname in ipairs(o.fake_skills or {}) do self:addFakeSkill(sname) end
+  for _, sname in ipairs(o.fake_skills or {}) do
+    local skill = Fk.skills[sname]
+    if skill then table.insertIfNeed(self._manually_fake_skills, skill) end
+  end
+  self.prelighted_skills = {}
+  for _, sname in ipairs(o.prelighted_skills or {}) do
+    local skill = Fk.skills[sname]
+    if skill then table.insertIfNeed(self.prelighted_skills, skill) end
+  end
   self.player_cards = o.player_cards
   self.special_cards = o.special_cards
   self.buddy_list = o.buddy_list

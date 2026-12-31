@@ -1,5 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
-import QtQuick.Controls
 
 import Fk
 import Fk.Widgets as W
@@ -23,7 +23,6 @@ W.PageBase {
 
   Rectangle {
     id: gameContentRect
-    // color: "#60ED1E1E"
     color: "transparent"
     visible: root.overlayOpened
     width: root.gameContent.width
@@ -33,37 +32,38 @@ W.PageBase {
     scale: root.gameContent.scale
 
     W.TapHandler {
-      onTapped: root.closeOverlay();
+      onTapped: root.closeOverlay()
     }
   }
 
-  Button {
+  W.MButton {
     id: menuButton
     visible: !("menuButton" in (root.gameContent?.item ?? {})) && !root.overlayOpened
     anchors.top: parent.top
-    anchors.topMargin: 12
+    anchors.topMargin: 10
     anchors.right: parent.right
     anchors.rightMargin: 12
+    size: "sm"
+    iconName: "list"
     text: Lua.tr("Menu")
-    onClicked: root.toggleOverlay();
+    onClicked: root.toggleOverlay()
   }
 
   Shortcut {
     sequence: "Escape"
-    onActivated: root.toggleOverlay();
+    onActivated: root.toggleOverlay()
   }
 
   Connections {
     target: root.gameContent?.item
-    // WARNING实在压制不住，忍着吧
-    // enabled: "menuButtonClicked" in (root.gameContent?.item ?? {})
+    ignoreUnknownSignals: true
     function onMenuButtonClicked() {
       root.toggleOverlay();
     }
   }
 
   function toggleOverlay() {
-    if (root.overlayOpened){
+    if (root.overlayOpened) {
       root.closeOverlay();
     } else {
       root.openOverlay();

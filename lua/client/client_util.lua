@@ -100,13 +100,18 @@ function ResetClientLua()
   local settings = self.settings
   settings._players = table.map(cpp_players, function(p)
     local cp = p[1]
+    local gameData = {}
+    for _, value in fk.qlist(cp:getGameData()) do
+      table.insert(gameData, value)
+    end
     return { cp:getId(), cp:getScreenName(), cp:getAvatar(),
-             p[2] == true, cp:getTotalGameTime(), p[3] == true }
+             p[2] == true, cp:getTotalGameTime(), p[3] == true, gameData }
   end)
 
   -- FIXME 怎么混入三国杀要素了，非常坏
   self.disabled_packs = ClientInstance.disabled_packs
   self.disabled_generals = ClientInstance.disabled_generals
+  self.disabled_cards = ClientInstance.disabled_cards
   ClientInstance = self
 end
 
@@ -161,11 +166,25 @@ function SetReplayingShowCards(o)
   end
 end
 
+function IsWaitingForBPSurrenderClock()
+  return ClientInstance:usesBPSurrenderClock() and not ClientInstance:getBanner("2v2_surrender_clock") or false
+end
+
 function CheckSurrenderAvailable()
   local curMode = ClientInstance:getSettings('gameMode')
   local mode = Fk.game_modes[curMode] or Fk.game_modes["aaa_role_mode"]
-  local playedTime = os.time() - ClientInstance.gameStartTime
+  local playedTime = ClientInstance:surrenderElapsed(os.time() - ClientInstance.gameStartTime)
+  if not playedTime then return {} end
   return mode:surrenderFunc(playedTime, Self:getMark("@ControledBy") ~= 0 and Self:getMark("@ControledBy") or Self)
+end
+
+function CheckSurrenderNegotiationAvailable()
+  local curMode = ClientInstance:getSettings('gameMode')
+  local mode = Fk.game_modes[curMode] or Fk.game_modes["aaa_role_mode"]
+  local playedTime = ClientInstance:surrenderElapsed(os.time() - ClientInstance.gameStartTime)
+  if not playedTime then return {} end
+  local player = Self:getMark("@ControledBy") ~= 0 and Self:getMark("@ControledBy") or Self
+  return mode:surrenderNegotiationFunc(playedTime, player)
 end
 
 function SaveRecord()
@@ -232,6 +251,10 @@ function FinishRequestUI()
     h:_finish()
     ClientInstance.current_request_handler = nil
   end
+end
+
+function IsRoomObserver(id)
+  return table.find(ClientInstance.observers, function(observer) return observer[3] == id end) ~= nil
 end
 
 function GetPlayersAndObservers()

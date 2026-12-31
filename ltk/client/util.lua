@@ -116,6 +116,7 @@ function M:getCardData(id, filterCard)
   local ret = {
     cid = id,
     name = card.name,
+    canDisable = card.can_disable == true,
     extension = card.package.extensionName,
     number = card.number,
     suit = card:getSuitString(),
@@ -125,6 +126,19 @@ function M:getCardData(id, filterCard)
     subtype = M.cardSubtypeStrings[card.sub_type],
     pic_name = card:getPicName(),
   }
+  if filterCard then
+    local orig = Fk:getCardById(id, true)
+    if orig and orig.name == card.name then
+      if orig.suit ~= card.suit then
+        ret.original_suit = orig:getSuitString()
+        ret.original_color = orig:getColorString()
+      end
+      if orig.number ~= card.number then
+        ret.original_number = orig.number
+        ret.original_color = orig:getColorString()
+      end
+    end
+  end
   if filterCard and card.skillName ~= "" then
     local orig = Fk:getCardById(id, true)
     ret.name = orig.name
@@ -179,6 +193,32 @@ function M:getGenerals(pack_name)
   return ret
 end
 
+-- 一次返回整间房的将池，避免界面逐个读取武将对象。
+function M:getRoomGeneralPool()
+  local client = ClientInstance
+  local disabled = {}
+  for _, name in ipairs(client.disabled_generals or {}) do disabled[name] = true end
+  local packs, seen, unique = {}, {}, 0
+  local countSame = not client.settings or not client:getSettings("disableSameConvert")
+  for _, name in ipairs(self:getAllGeneralPack()) do
+    if not table.contains(client.disabled_packs or {}, name) then
+      local names = {}
+      for _, id in ipairs(self:getGenerals(name)) do
+        local general = Fk.generals[id]
+        if not general.hidden and not disabled[id] then
+          table.insert(names, id)
+          if countSame and not seen[general.trueName] then
+            seen[general.trueName] = true
+            unique = unique + 1
+          end
+        end
+      end
+      if #names > 0 then table.insert(packs, { name = name, generals = names }) end
+    end
+  end
+  return { packs = packs, unique = unique }
+end
+
 function M:searchAllGenerals(word)
   local ret = {}
   for _, name in ipairs(Fk.package_names) do
@@ -191,10 +231,34 @@ end
 
 function M:searchGenerals(pack_name, word)
   local ret = {}
+  local pack = Fk.packages[pack_name]
+  if not pack then return ret end
   if word == "" then return self:getGenerals(pack_name) end
-  for _, g in ipairs(Fk.packages[pack_name].generals) do
-    if not g.total_hidden and string.find(g.name, word) or string.find(Fk:translate(g.name), word) then
-      table.insert(ret, g.name)
+  local wordLower = string.lower(word)
+  for _, g in ipairs(pack.generals) do
+    if not g.total_hidden then
+      local matched = string.find(string.lower(g.name), wordLower, 1, true) ~= nil
+        or string.find(Fk:translate(g.name), word, 1, true) ~= nil
+      if not matched then
+        local skills = g:getSkillNameList(true, true)
+        for _, entry in ipairs(g.all_skills or Util.DummyTable) do
+          if type(entry[1]) == "string" then
+            table.insertIfNeed(skills, entry[1])
+          end
+        end
+        for _, s in ipairs(skills) do
+          if not s:startsWith("#") and (
+            string.find(string.lower(s), wordLower, 1, true) ~= nil
+            or string.find(Fk:translate(s), word, 1, true) ~= nil
+          ) then
+            matched = true
+            break
+          end
+        end
+      end
+      if matched then
+        table.insert(ret, g.name)
+      end
     end
   end
   return ret
@@ -310,18 +374,26 @@ local function filterGeneral(general, filter)
     (voiceActor ~= "" and not find_with_escape(translateInfo("cv:" .. general.name), voiceActor)) or
     (illustrator ~= "" and not find_with_escape(translateInfo("illustrator:" .. general.name), illustrator)) or
     (audioText ~= "" and not findAudioText(general, audioText)) or
-    (#enabledStates > 0 and not table.contains(enabledStates, Fk:canUseGeneral(general.name) and Fk:translate("Enable") or Fk:translate("Disabled"))) or
-    (#skinStates > 0 and not table.contains(skinStates, #Fk:getSkinNamesByGeneral(general.name) > 0 and Fk:translate("Available") or Fk:translate("Unavailable")))
+    (#skinStates == 1 and not table.contains(skinStates, #Fk:getSkinNamesByGeneral(general.name) > 0 and Fk:translate("Available") or Fk:translate("Unavailable")))
   )
 end
 
-function M:filterAllGenerals(filter)
+function M:filterAllGenerals(filter, generals)
   local ret = {}
-  for _, name in ipairs(Fk.package_names) do
-    if Fk.packages[name].type == Package.GeneralPack then
-      for _, g in ipairs(Fk.packages[name].generals) do
-        if not g.total_hidden and filterGeneral(g, filter) then
-          table.insert(ret, g.name)
+  local doFilter = function (g)
+    if g and not g.total_hidden and filterGeneral(g, filter) then
+      table.insert(ret, g.name)
+    end
+  end
+  if generals then
+    for _, g_name in ipairs(generals) do
+      doFilter(Fk.generals[g_name])
+    end
+  else
+    for _, name in ipairs(Fk.package_names) do
+      if Fk.packages[name].type == Package.GeneralPack then
+        for _, g in ipairs(Fk.packages[name].generals) do
+          doFilter(g)
         end
       end
     end
@@ -360,10 +432,29 @@ function M:getAvailableGeneralsNum()
   return ret
 end
 
-function M:getAllCardPack()
+-- 仅收集房间启用包内单独禁用的实体牌，列表和计数共用同一份结果。
+function M:getRoomCardBans()
+  local bans = {}
+  for _, name in ipairs(self:getAllCardPack()) do
+    if not table.contains(ClientInstance.disabled_packs, name) then
+      local ids = {}
+      for _, card in ipairs(Fk.packages[name].cards) do
+        if Fk:isCardDisabled(card) then table.insert(ids, card.id) end
+      end
+      if #ids > 0 then bans[name] = ids end
+    end
+  end
+  return bans
+end
+
+-- 在 Lua 侧筛选，避免禁卡页为每张实体牌跨语言获取完整牌面。
+---@param onlyBannable? boolean
+function M:getAllCardPack(onlyBannable)
   local ret = {}
   for _, name in ipairs(Fk.package_names) do
-    if Fk.packages[name].type == Package.CardPack then
+    local pack = Fk.packages[name]
+    if pack.type == Package.CardPack and (not onlyBannable or
+      table.find(pack.cards, function(card) return card.can_disable end)) then
       table.insert(ret, name)
     end
   end

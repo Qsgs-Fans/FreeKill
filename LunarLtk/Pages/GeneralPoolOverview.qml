@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
@@ -9,25 +10,27 @@ import Fk.Widgets as W
 import LunarLtk
 import LunarLtk.Components
 
-pragma ComponentBehavior: Bound
-
 W.PageBase {
   id: root
 
-  Rectangle { anchors.fill: parent; z: -10; color: Config.panelColor }
   objectName: "GeneralPoolOverview"
   property int generalCount: 0
+  property int sameConvertedGeneralCount: 0
   property var allGenerals: []
+
+  W.SceneCanvas {
+    anchors.fill: parent
+  }
 
   component AvatarCard: CompactGeneralCardItem {
     required property var modelData
-    width: 64; height: 64
+    width: 64
+    height: 64
     dataModel: Ltk.createGeneralCardModel(modelData)
 
     W.TapHandler {
       acceptedButtons: Qt.LeftButton | Qt.NoButton
       gesturePolicy: TapHandler.WithinBounds
-
       onTapped: {
         popLoader.item.general = parent.modelData;
         pop.open();
@@ -35,65 +38,43 @@ W.PageBase {
     }
   }
 
-  Rectangle {
-    id: favorite
-    color: Config.surfaceColor
-    width: 140
-    height: parent.height
-    radius: 2
-
-    Text {
-      id: favorBar
-      color: Config.inkColor
-      text: Lua.tr("Favorite Generals")
-      font.pixelSize: 18
-      anchors.horizontalCenter: parent.horizontalCenter
+  W.TopAppBar {
+    id: topBar
+    showBack: root.parent instanceof StackView
+    title: "本房间可用将池"
+    subtitle: {
+      let ret = Lua.tr("%1 generals are enabled in this room").arg(root.generalCount);
+      if (root.sameConvertedGeneralCount > 0) {
+        ret += " " + Lua.tr("(%1 generals excepted same name)").arg(root.sameConvertedGeneralCount);
+      }
+      return ret;
     }
+    onBackClicked: App.quitPage()
 
-    GridView {
-      clip: true
-      x: 4
-      width: parent.width; height: parent.height - favorBar.height
-      anchors.top: favorBar.bottom
-      cellWidth: 68; cellHeight: 68
-      model: Config.favoriteGenerals
-      delegate: AvatarCard {
-        Rectangle {
-          anchors.fill: parent
-          color: "black"
-          opacity: 0.6
-          visible: !root.allGenerals.includes(parent.modelData)
-        }
+    RowLayout {
+      spacing: 8
+      Text {
+        text: Lua.tr("Show general pool by packages")
+        color: Config.surfaceVarTextColor
+        font.family: Config.fontBody
+        font.pixelSize: Config.uiFontSize(13)
+      }
+      W.MSwitch {
+        id: showByPkg
+        checked: true
       }
     }
-  }
 
-  RowLayout {
-    id: topBar
-    anchors.left: favorite.right
-    anchors.top: parent.top
-    width: parent.width - favorite.width
-
-    Text {
-      color: Config.inkColor
-      Layout.fillWidth: true
-      Layout.alignment: Qt.AlignHCenter
-      font.pixelSize: 18
-      horizontalAlignment: Text.AlignHCenter
-      text: Lua.tr("%1 generals are enabled in this room").arg(root.generalCount);
-    }
-
-    Switch {
-      id: showByPkg
-      checked: true
-      text: Lua.tr("Show general pool by packages")
-    }
-
-    Button {
+    W.MButton {
+      size: "sm"
+      variant: "outline-gold"
+      iconName: "copy"
       text: Lua.tr("Copy as ban scheme")
+      enabled: !!Lua.client.settings
       onClicked: {
-        const disabledGenerals = Lua.client.disabled_generals;
-        const disabledPack = Lua.client.disabled_packs;
+        const disabledGenerals = new Set(Lua.client.disabled_generals);
+        const whitelistPacks = Lua.client.getSettings("generalWhitelistPacks");
+        const disabledPack = Lua.client.disabled_packs ?? [];
         const allPack = Ltk.getAllGeneralPack();
         const scheme = {
           name: (new Date).toJSON(),
@@ -106,135 +87,165 @@ W.PageBase {
             scheme.banPkg[pkname] = [];
             continue;
           }
-          let generals = Ltk.getGenerals(pkname);
-          let enabled_generals = generals.filter(g => !disabledGenerals.includes(g));
-          let disabled_generals = generals.filter(g => !enabled_generals.includes(g));
-          if (enabled_generals.length > generals.length * 0.4) {
-            if (disabled_generals.length > 0) {
-              scheme.normalPkg[pkname] = disabled_generals;
-            }
-          } else {
-            scheme.banPkg[pkname] = enabled_generals;
+          const generals = Ltk.getGenerals(pkname);
+          const banned = generals.filter(g => disabledGenerals.has(g));
+          const whitelist = whitelistPacks == null ? banned.length > 0
+            : whitelistPacks.includes?.(pkname) === true;
+          if (whitelist) {
+            scheme.banPkg[pkname] = generals.filter(g => !disabledGenerals.has(g));
+          } else if (banned.length > 0) {
+            scheme.normalPkg[pkname] = banned;
           }
         }
         Backend.copyToClipboard(JSON.stringify(scheme));
         App.showToast(Lua.tr("Export Success"));
       }
     }
-
-    Button {
-      text: Lua.tr("Quit")
-      visible: root.parent instanceof StackView
-      onClicked: {
-        App.quitPage();
-      }
-    }
   }
 
-  ListView {
-    id: listView
-    clip: true
-    width: parent.width - favorite.width
-    height: parent.height - topBar.height - 16
-    spacing: 4
+  RowLayout {
+    anchors.left: parent.left
+    anchors.right: parent.right
     anchors.top: topBar.bottom
-    anchors.left: favorite.right
-    visible: showByPkg.checked
-    interactive: showByPkg.checked
-    model: ListModel {
-      id: pkgModel
-    }
-    delegate: RowLayout {
-      width: listView.width
-      required property var model
-      id: sbqt
+    anchors.bottom: parent.bottom
+    anchors.margins: 12
+    spacing: 12
 
-      Item {
-        Layout.alignment: Qt.AlignTop
-        Layout.preferredWidth: 80
+    // Left Favorite Generals Card
+    Rectangle {
+      id: favorite
+      Layout.preferredWidth: 156
+      Layout.fillHeight: true
+      radius: 12
+      color: Config.surfaceColor
+      border.width: 1
+      border.color: Config.outlineVariantColor
 
-        Rectangle {
-          anchors.fill: pkgNameText
-          color: Config.surfaceColor
+      ColumnLayout {
+        anchors.fill: parent
+        anchors.margins: 8
+        spacing: 6
+
+        W.SectionEyebrow {
+          Layout.fillWidth: true
+          text: Lua.tr("Favorite Generals")
         }
-        Text {
-          id: pkgNameText
-          color: Config.inkColor
-          text: Lua.tr(model.pkname)
-          font.pixelSize: 16
-          textFormat: Text.RichText
-          wrapMode: Text.WrapAnywhere
-          width: parent.width
-          height: contentHeight
+
+        GridView {
+          Layout.fillWidth: true
+          Layout.fillHeight: true
+          clip: true
+          cellWidth: 68
+          cellHeight: 68
+          model: Config.favoriteGenerals
+          ScrollBar.vertical: W.CommonScrollBar {}
+
+          delegate: AvatarCard {
+            Rectangle {
+              anchors.fill: parent
+              radius: 4
+              color: "black"
+              opacity: 0.58
+              visible: !root.allGenerals.includes(parent.modelData)
+            }
+          }
+        }
+      }
+    }
+
+    // Right Pool Area
+    Rectangle {
+      Layout.fillWidth: true
+      Layout.fillHeight: true
+      radius: 12
+      color: Config.surfaceColor
+      border.width: 1
+      border.color: Config.outlineVariantColor
+      clip: true
+
+      ListView {
+        id: listView
+        anchors.fill: parent
+        anchors.margins: 12
+        clip: true
+        spacing: 12
+        visible: showByPkg.checked
+        interactive: showByPkg.checked
+        ScrollBar.vertical: W.CommonScrollBar {}
+        model: ListModel { id: pkgModel }
+
+        delegate: ColumnLayout {
+          id: sbqt
+          required property var model
+          width: listView.width - 8
+          spacing: 6
+
+          W.SectionEyebrow {
+            Layout.fillWidth: true
+            text: Lua.tr(sbqt.model.pkname)
+          }
+
+          Flow {
+            Layout.fillWidth: true
+            spacing: 4
+            Repeater {
+              model: JSON.parse(sbqt.model.generals)
+              delegate: AvatarCard {}
+            }
+          }
         }
       }
 
-      Grid {
-        Layout.fillWidth: true
-        columns: Math.floor((listView.width - 100) / 68)
-        rowSpacing: 4; columnSpacing: 4
-        Repeater {
-          id: repeater
-          model: JSON.parse(sbqt.model.generals)
-          delegate: AvatarCard {}
-        }
+      GridView {
+        anchors.fill: parent
+        anchors.margins: 12
+        clip: true
+        visible: !showByPkg.checked
+        interactive: !showByPkg.checked
+        cellWidth: 68
+        cellHeight: 68
+        model: root.allGenerals
+        ScrollBar.vertical: W.CommonScrollBar {}
+        delegate: AvatarCard {}
       }
     }
-  }
-
-  GridView {
-    clip: true
-    width: parent.width - favorite.width
-    height: parent.height - topBar.height - 16
-    anchors.top: topBar.bottom
-    anchors.left: favorite.right
-    visible: !showByPkg.checked
-    interactive: !showByPkg.checked
-    cellWidth: 68; cellHeight: 68
-    model: root.allGenerals
-    delegate: AvatarCard {}
   }
 
   Popup {
     id: pop
-    width: Math.min(Config.winWidth * 0.94, 810 * Config.winScale)
-    height: Math.min(Config.winHeight * 0.9, 402 * Config.winScale)
+    width: Math.min(Config.winWidth * 0.96, 810 * Config.winScale)
+    height: Math.min(Config.winHeight * 0.94, 424 * Config.winScale)
     anchors.centerIn: parent
     modal: true
-    Overlay.modal: Rectangle { color: "#6b000000" }
+    clip: false
+    Overlay.modal: Rectangle { color: Config.scrimColor }
     padding: 0
     background: Item {}
 
     Loader {
       id: popLoader
-      width: parent.width / Config.winScale
-      height: parent.height / Config.winScale
+      width: 810
+      height: 424
       anchors.centerIn: parent
-      scale: Config.winScale
+      scale: Math.min(parent.width / 810, parent.height / 424)
       source: "GeneralDetailPage.qml"
+      onLoaded: {
+        item.onChangeGeneralDetailInside.connect(function(to_general) {
+          popLoader.item.general = to_general;
+        });
+      }
     }
   }
 
   Component.onCompleted: {
-    const disabledGenerals = Lua.client.disabled_generals;
-    const disabledPack = Lua.client.disabled_packs;
-    const allPack = Ltk.getAllGeneralPack();
-    pkgModel.clear();
+    const pool = Ltk.getRoomGeneralPool();
     const allGenerals = [];
-    for (let pkname of allPack) {
-      if (disabledPack.includes(pkname)) continue;
-      let generals = Ltk.getGenerals(pkname);
-      generals = generals.filter(g => !Ltk.getGeneral(g).hidden);
-      generals = generals.filter(g => !disabledGenerals.includes(g));
-      if (generals.length === 0) continue;
-      pkgModel.append({
-        pkname,
-        generals: JSON.stringify(generals),
-      });
-      allGenerals.push(...generals);
+    for (const pack of pool.packs) {
+      pkgModel.append({ pkname: pack.name, generals: JSON.stringify(pack.generals) });
+      allGenerals.push(...pack.generals);
     }
     root.generalCount = allGenerals.length;
+    root.sameConvertedGeneralCount = pool.unique;
     root.allGenerals = allGenerals;
   }
 }
-

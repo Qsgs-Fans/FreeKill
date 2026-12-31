@@ -140,17 +140,46 @@ function ViewAsSkill:update_interaction(player, selected_cards, selected_targets
       spec.result = nil
     else
       spec.result = {}
+      if dat.option ~= "OK" then
+        spec.result.name = dat.option
+        spec.result.option = dat.option
+      end
     end
   elseif dat.elemType == "ExpandItem" then
     spec.result = spec.result or {}
     if spec.result.name == dat.name then
-      spec.result.name = nil
+      spec.result.name = spec.result.option
       spec.pendings = {}
     else
       spec.result.name = dat.name
       spec.pendings = { dat.cid }
     end
   end
+
+  if spec.result and #selected_targets > 0 then
+    self.interaction.data = nil
+    --验证selected_targets的目标，如果能通过，则填充原目标
+    local targets_copy = {}
+    for _, p in ipairs(selected_targets) do
+      if self:targetFilter(player, p, targets_copy, selected_cards) then
+        table.insert(targets_copy, p)
+      else
+        break
+      end
+    end
+    if #targets_copy == #selected_targets then
+      spec.UIrequest.selected_targets = targets_copy
+      --取消掉setup自带的自动选目标！
+      dat.autoTarget = false
+    end
+  end
+
+  --这里需要记录下空置目标，防止autoTarget增加目标后满足feasible自动点确定逻辑误判
+  --FIXME: 有没有更好的办法？
+  if dat.autoTarget and #selected_targets == 0 then
+    spec.UIrequest.selected_targets = {}
+  end
+
   self.interaction.data = (spec.result or {}).name
 end
 
@@ -169,56 +198,107 @@ function ViewAsSkill:refresh_interaction(player, selected_cards, selected_target
   if VSPattern == nil then return end
 
   local helper = self:interaction_helper(player, selected_cards, selected_targets)
-  if helper == nil or helper.type ~= "cardname" then return end
+  if helper == nil then return end
 
   local refresh_data = {}
   local req = spec.UIrequest or {}
 
-  if spec.UIrequest == nil then
-    if #selected_cards == VSPattern.max_num and spec.result == nil then
-      spec.result = {}
-      req = {
-        elemType = "OptionBox",
-        option = "OK"
-      }
-    end
-  end
-
-  if req.elemType == "OptionBox" then
-    if req.option == "Cancel" then
-      --回归选牌步骤
-      refresh_data.expandItems = {}
-    else
-      local items = {}
-      local i = 1
-      local subcards = VSPattern.subcards or selected_cards
-      local names = helper.choices or {}
-      for _, name in ipairs(helper.all_choices or names) do
-        local card = Fk:cloneCard(name, nil, nil, self.name, subcards)
-        table.insert(items, {
-          prop = {
-            type = "card",
-            card = card,
-            additional_prop = { selectable = table.contains(names, name) }
-          },
-          name = name,
-          cid = i,
-        })
-        i = i + 1
+  if helper.type == "cardname" then
+    if spec.UIrequest == nil then
+      if #selected_cards == VSPattern.max_num and spec.result == nil then
+        spec.result = {}
+        req = {
+          elemType = "OptionBox",
+          option = "OK"
+        }
       end
-      refresh_data.expandItems = items
     end
-  elseif req.elemType == "ExpandItem" then
-    refresh_data.pendings = spec.pendings
-  end
 
-  if VSPattern.max_num > 0 then
-    --可选牌时，需要重设手牌区按钮
-    if spec.result == nil then
-      if #selected_cards >= VSPattern.min_num then
-        refresh_data.optionBox = UI.OptionBox { options = { "OK" } }
+    if req.elemType == "OptionBox" then
+      if req.option == "Cancel" then
+        --回归选牌步骤
+        refresh_data.expandItems = {}
+      else
+        local items = {}
+        local i = 1
+        local subcards = VSPattern.subcards or selected_cards
+        local names = helper.choices or {}
+        for _, name in ipairs(helper.all_choices or names) do
+          local card = Fk:cloneCard(name, nil, nil, self.name, subcards)
+          table.insert(items, {
+            prop = {
+              type = "card",
+              card = card,
+              additional_prop = { selectable = table.contains(names, name) }
+            },
+            name = name,
+            cid = i,
+          })
+          i = i + 1
+        end
+        refresh_data.expandItems = items
       end
+    elseif req.elemType == "ExpandItem" then
+      refresh_data.pendings = spec.pendings
+    end
+
+    if VSPattern.max_num > 0 then
+      --可选牌时，需要重设手牌区按钮
+      if spec.result == nil then
+        if #selected_cards >= VSPattern.min_num then
+          refresh_data.optionBox = UI.OptionBox { options = { "OK" } }
+        end
+      else
+        local handler = ClientInstance.current_request_handler
+        if handler and handler.class.name == "ReqActiveSkill" then
+          --在读条中使用的情况直接使用自带的确定取消即可（因为可以反复操作）
+          local op_spec = {   ---@class OptionBoxParams
+            options = {},
+            all_options = { "OK" },
+            direct_send = true,
+            cancelable = true
+          }
+          local card = self:viewAs(player, selected_cards)
+          if card and card:getSkill(player):feasible(player, selected_targets, {}, card) then
+            op_spec.options = { "OK" }
+          end
+          refresh_data.optionBox = UI.OptionBox(op_spec)
+        end
+      end
+    end
+  elseif helper.type == "optionbox" then
+    --TODO: 注意，这里仅测试了前置选项的情况，后置选项目前没有这样的技能，可能会有问题
+    local tos = selected_targets
+    if #tos == 0 and req.selected_targets and #req.selected_targets > 0 then
+      --interaction.data变化会掉目标，要在这里补上
+      --待定：update_interaction已进行过预验证，这里还有必要再判一圈合法性吗？
+      local handler = ClientInstance.current_request_handler
+      if handler then
+        tos = spec.UIrequest.selected_targets
+        for _, to in ipairs(tos) do
+          handler:selectTarget(to.id, { selected = true })
+        end
+      end
+    end
+
+    if self.interaction.data == nil then
+      refresh_data.optionBox = helper
     else
+      --按下选项后，若满足feasible，则自动确认！
+      if req.elemType == "OptionBox" and self:feasible(player, tos, selected_cards) then
+        --这里需要考虑autoTarget增加目标后满足feasible自动点确定逻辑误判的问题
+        --FIXME: 有没有更好的办法？
+        if not (#tos > 0 and req.selected_targets and #req.selected_targets == 0) then
+          local h = ClientInstance.current_request_handler
+          if h then
+            h:update("Button", "OK", "")
+            h:_finish()
+          end
+          spec.UIrequest = nil
+          return
+        end
+      end
+
       local handler = ClientInstance.current_request_handler
       if handler and handler.class.name == "ReqActiveSkill" then
         --在读条中使用的情况直接使用自带的确定取消即可（因为可以反复操作）
@@ -228,8 +308,7 @@ function ViewAsSkill:refresh_interaction(player, selected_cards, selected_target
           direct_send = true,
           cancelable = true
         }
-        local card = self:viewAs(player, selected_cards)
-        if card and card:getSkill(player):feasible(player, selected_targets, {}, card) then
+        if self:feasible(player, tos, selected_cards) then
           op_spec.options = { "OK" }
         end
         refresh_data.optionBox = UI.OptionBox(op_spec)

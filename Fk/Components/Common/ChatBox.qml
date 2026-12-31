@@ -2,29 +2,45 @@
 
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Controls.Basic as Basic
 import QtQuick.Layouts
 
 import Fk
-
+import Fk.Widgets as W
 import LunarLtk
 
 Rectangle {
+  id: root
+  property string openPanel: ""
   color: "transparent"
   property bool isLobby: false
 
   function append(chatter) {
-    chatLogBox.append({ logText: chatter })
+    chatLogBox.append({ logText: chatter });
   }
 
   function loadSkills() {
+    skills.clear();
     for (let i = 1; i <= 23; i++) {
       skills.append({ name: "fastchat_m", idx: i });
     }
   }
 
+  function sendCurrentMessage() {
+    if (opTimer.running) return;
+    const msg = chatEdit.text.trim();
+    if (msg === "") return;
+    opTimer.start();
+    ClientInstance.notifyServer("Chat", {
+      type: root.isLobby ? 1 : 2,
+      msg: chatEdit.text
+    });
+    chatEdit.text = "";
+  }
+
   Timer {
     id: opTimer
-    interval: 1500
+    interval: 1200
   }
 
   ColumnLayout {
@@ -38,130 +54,205 @@ Rectangle {
       LogEdit {
         id: chatLogBox
         anchors.fill: parent
-        anchors.margins: 10
-        //font.pixelSize: 14
+        anchors.leftMargin: 12
+        anchors.rightMargin: 10
+        anchors.topMargin: 8
+        anchors.bottomMargin: 6
       }
     }
 
-    GridView {
-      id: emojiSelector
+    Rectangle {
+      visible: root.openPanel === "emoji"
       Layout.fillWidth: true
-      Layout.preferredHeight: 120
-      cellHeight: 48
-      cellWidth: 48
-      model: 59
-      visible: false
-      clip: true
-      delegate: ItemDelegate {
-        Image {
-          height: 32; width: 32
-          anchors.centerIn: parent
-          source: AppPath + "/image/emoji/" + index
-        }
-        onClicked: chatEdit.insert(chatEdit.cursorPosition,
-                                   "{emoji" + index + "}");
+      Layout.preferredHeight: 124
+      color: Config.surface2Color
+
+      Rectangle {
+        anchors.top: parent.top
+        width: parent.width
+        height: 1
+        color: Config.outlineVariantColor
       }
-    }
 
-    ListView {
-      id: soundSelector
-      Layout.fillWidth: true
-      Layout.preferredHeight: 180
-      visible: false
-      clip: true
-      ScrollBar.vertical: ScrollBar {}
-      model: ListModel {
-        id: skills
-      }
-      // onVisibleChanged: {skills.clear(); loadSkills();}
+      GridView {
+        id: emojiSelector
+        anchors.fill: parent
+        anchors.margins: 6
+        cellHeight: 40
+        cellWidth: 40
+        model: 59
+        clip: true
+        ScrollBar.vertical: W.CommonScrollBar {}
 
-      delegate: ItemDelegate {
-        width: soundSelector.width
-        height: 30
-        text: Lua.tr("$" + name + (idx ? idx.toString() : ""))
-
-        onClicked: {
-          opTimer.start();
-          const general = roomScene.getPhoto(Self.id).general;
-          let skill = "fastchat_m";
-          if (general !== "") {
-            const data = Ltk.getGeneralDetail(general);
-            const gender = data.gender;
-            if (gender !== 1) {
-              skill = "fastchat_f";
-            }
+        delegate: ItemDelegate {
+          id: emDel
+          required property int index
+          width: 38
+          height: 38
+          leftPadding: 3
+          rightPadding: 3
+          topPadding: 3
+          bottomPadding: 3
+          background: Rectangle {
+            radius: 6
+            color: emDel.hovered ? Config.primaryContainerColor : "transparent"
           }
-          ClientInstance.notifyServer(
-            "Chat",
-            {
-              type: isLobby ? 1 : 2,
-              msg: "$" + skill + ":" + idx
-            }
-          );
-          soundSelector.visible = false;
+          contentItem: Image {
+            fillMode: Image.PreserveAspectFit
+            source: AppPath + "/image/emoji/" + emDel.index
+          }
+          onClicked: {
+            chatEdit.insert(chatEdit.cursorPosition, "{emoji" + emDel.index + "}");
+            chatEdit.forceActiveFocus();
+          }
         }
       }
+    }
+
+    Rectangle {
+      visible: root.openPanel === "sound"
+      Layout.fillWidth: true
+      Layout.preferredHeight: 164
+      color: Config.surface2Color
+
+      Rectangle {
+        anchors.top: parent.top
+        width: parent.width
+        height: 1
+        color: Config.outlineVariantColor
+      }
+
+      ListView {
+        id: soundSelector
+        anchors.fill: parent
+        anchors.margins: 4
+        clip: true
+        ScrollBar.vertical: W.CommonScrollBar {}
+        model: ListModel { id: skills }
+
+        delegate: ItemDelegate {
+          id: sndDel
+          required property string name
+          required property int idx
+          width: soundSelector.width
+          height: 30
+          contentItem: Text {
+            text: Lua.tr("$" + sndDel.name + (sndDel.idx ? sndDel.idx.toString() : ""))
+            color: Config.surfaceTextColor
+            font.family: Config.fontBody
+            font.pixelSize: Config.uiFontSize(13)
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
+          }
+          background: Rectangle {
+            radius: 6
+            color: sndDel.hovered ? Config.primaryContainerColor : "transparent"
+          }
+          onClicked: {
+            opTimer.start();
+            const general = (typeof roomScene !== "undefined" && roomScene)
+                          ? (roomScene.getPhoto(Self.id)?.general ?? "") : "";
+            let skill = "fastchat_m";
+            if (general !== "") {
+              const data = Ltk.getGeneralDetail(general);
+              if (data.gender !== 1) skill = "fastchat_f";
+            }
+            ClientInstance.notifyServer("Chat", {
+              type: root.isLobby ? 1 : 2,
+              msg: "$" + skill + ":" + sndDel.idx
+            });
+            root.openPanel = "";
+          }
+        }
+      }
+    }
+
+    Rectangle {
+      Layout.fillWidth: true
+      height: 1
+      color: Config.outlineVariantColor
     }
 
     RowLayout {
-      Rectangle {
+      Layout.fillWidth: true
+      Layout.preferredHeight: Config.touchUi ? Config.touchHeight + 12 : 50
+      Layout.leftMargin: 8
+      Layout.rightMargin: 10
+      spacing: 5
+
+      W.MIconButton {
+        id: soundBtn
+        visible: !root.isLobby
+        small: true
+        iconName: "volume"
+        active: soundSelector.visible
+        enabled: !opTimer.running
+        onClicked: {
+          root.openPanel = root.openPanel === "sound" ? "" : "sound";
+        }
+      }
+
+      W.MIconButton {
+        id: emojiBtn
+        small: true
+        iconName: "smile"
+        active: emojiSelector.visible
+        onClicked: {
+          root.openPanel = root.openPanel === "emoji" ? "" : "emoji";
+        }
+      }
+
+      Basic.TextField {
+        id: chatEdit
         Layout.fillWidth: true
-        Layout.preferredHeight: 28
-        color: "#040403"
-        radius: 3
-        border.width: 1
-        border.color: "#A6967A"
+        Layout.preferredHeight: Config.touchUi ? Config.touchHeight : 34
+        leftPadding: 10
+        rightPadding: 10
+        topPadding: 0
+        bottomPadding: 0
+        verticalAlignment: TextInput.AlignVCenter
+        color: Config.surfaceTextColor
+        placeholderTextColor: Config.surfaceFaintTextColor
+        selectionColor: Config.primaryContainerColor
+        selectedTextColor: Config.primaryContainerTextColor
+        placeholderText: "说点什么…"
+        font.family: Config.fontBody
+        font.pixelSize: Config.uiFontSize(13)
+        maximumLength: 300
+        selectByMouse: true
+        onAccepted: root.sendCurrentMessage()
 
-        TextInput {
-          id: chatEdit
-          anchors.fill: parent
-          anchors.margins: 6
-          color: "white"
-          clip: true
-          font.pixelSize: 14
-          maximumLength: 300
+        background: Rectangle {
+          radius: 8
+          color: Config.surface2Color
+          border.width: chatEdit.activeFocus ? 1 : 0
+          border.color: Config.primaryColor
+        }
+      }
 
-          onAccepted: {
-            if (text != "") {
-              ClientInstance.notifyServer(
-                "Chat",
-                {
-                  type: isLobby ? 1 : 2,
-                  msg: text
-                }
-              );
-              text = "";
-            }
+      AbstractButton {
+        id: sendBtn
+        Layout.preferredWidth: Config.touchUi ? Config.touchHeight : 32
+        Layout.preferredHeight: Layout.preferredWidth
+        hoverEnabled: true
+        enabled: !opTimer.running && chatEdit.text.trim().length > 0
+        onClicked: root.sendCurrentMessage()
+
+        contentItem: Item {
+          W.UiIcon {
+            anchors.centerIn: parent
+            name: "send"
+            size: Config.touchUi ? 20 : 14
+            iconColor: sendBtn.enabled ? Config.primaryTextColor : Config.surfaceVarTextColor
           }
         }
-      }
 
-      MetroButton {
-        id: soundBtn
-        text: "🗨️"
-        visible: !isLobby
-        enabled: !opTimer.running;
-        onClicked: {
-          emojiSelector.visible = false;
-          soundSelector.visible = !soundSelector.visible;
-        }
-      }
-
-      MetroButton {
-        id: emojiBtn
-        text: "😃"
-        onClicked: {
-          soundSelector.visible = false;
-          emojiSelector.visible = !emojiSelector.visible;
-        }
-      }
-
-      MetroButton {
-        text: "✔️"
-        enabled: !opTimer.running;
-        onClicked: {
-          opTimer.start();
-          chatEdit.accepted();
+        background: Rectangle {
+          radius: height / 2
+          color: !sendBtn.enabled ? Config.disabledBgColor
+               : (sendBtn.down ? Config.primaryPressColor
+                  : (sendBtn.hovered ? Config.primaryHoverColor : Config.primaryColor))
+          Behavior on color { ColorAnimation { duration: 110 } }
         }
       }
     }

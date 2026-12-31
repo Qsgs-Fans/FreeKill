@@ -1,31 +1,28 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
-import Fk
 import QtQuick.Layouts
+import Fk
 
 ActionRow {
   id: root
 
+  implicitHeight: 42
+
   contentItem: Item {
-    property real txtPadding: 8
     RowLayout {
       anchors.centerIn: parent
+      spacing: 6
 
-      // TODO 左边的按钮icon
       Text {
-        color: Config.inkColor
+        color: root.enabled ? Config.primaryColor : Config.disabledTextColor
         text: root.title
-        font {
-          family: root.font.family
-          pixelSize: 16
-          bold: true
-        }
-        opacity: enabled ? 1.0 : 0.3
+        font.family: Config.fontBody
+        font.pixelSize: Config.uiFontSize(14)
+        font.weight: Font.DemiBold
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
       }
-
-      // TODO 右边的按钮icon
     }
   }
 }

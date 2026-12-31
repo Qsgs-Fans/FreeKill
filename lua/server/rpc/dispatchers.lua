@@ -99,6 +99,18 @@ local removeObserver = function(params)
   return false, "internal_error", "Player not found"
 end
 
+local syncRuntimeRegistry = function()
+  if type(SyncRuntimeRegistry) ~= "function" then
+    return false, "internal_error", "SyncRuntimeRegistry not initialized"
+  end
+
+  local ok, ret = pcall(SyncRuntimeRegistry)
+  if not ok then
+    return false, "internal_error", tostring(ret)
+  end
+  return true, ret == true
+end
+
 ---@type table<string, fun(...): boolean, ...>
 return {
   ping = ping,
@@ -110,4 +122,5 @@ return {
   SetPlayerState = setPlayerState,
   AddObserver = addObserver,
   RemoveObserver = removeObserver,
+  SyncRuntimeRegistry = syncRuntimeRegistry,
 }

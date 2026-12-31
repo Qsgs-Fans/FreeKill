@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import QtQuick.Layouts
 import Qt5Compat.GraphicalEffects
@@ -5,34 +6,42 @@ import Qt5Compat.GraphicalEffects
 import Fk
 import Fk.Components.GameCommon
 import Fk.Components.Common
+import Fk.Components.WaitingRoom
+import Fk.Widgets as W
 
 BasicItem {
   id: root
 
+  signal emptySeatClicked()
+
   width: 170
-  height: 115
+  height: 115 + titleRowHeight
+
+  // Every seat has the same compact title band, independent of style or ownership.
+  readonly property real titleRowHeight: Config.hideAllTitles ? 0 : TitleBank.badgeHeight + 6
 
   property string screenName: ""
   property string avatar: "caocao"
   property string title: ""
+  readonly property var accountTitle: Config.titleForPlayer(playerid)
   property bool ready: false
   property real winGame: 0
   property real runGame: 0
   property real totalGame: 0
   property real gameTime: 0
 
-  property real winRate: (winGame / (totalGame ? totalGame : 1) * 100).toFixed(1)
-  property real escapeRate: (runGame / (totalGame ? totalGame : 1) * 100).toFixed(1)
+  property real winRate: totalGame > 0 ? (winGame / totalGame * 100).toFixed(1) : 0
+  property real escapeRate: totalGame > 0 ? (runGame / totalGame * 100).toFixed(1) : 0
 
   property bool isOwner: false
   property int playerid: 0
 
-  readonly property bool hasPlayer: screenName && playerid !== 0
+  readonly property bool hasPlayer: screenName !== "" && playerid !== 0
 
   Rectangle {
     id: backRotateRect
     anchors.fill: parent
-    color: Config.selectedColor
+    color: Config.primaryContainerColor
     radius: 10
     rotation: root.hasPlayer ? 5 : 0
     Behavior on rotation {
@@ -45,15 +54,15 @@ BasicItem {
     anchors.fill: parent
     color: Config.surfaceColor
     border.width: root.hasPlayer ? 1 : 0
-    border.color: '#4e7963'
+    border.color: Config.primaryColor
     radius: 10
     clip: true
 
     Rectangle {
       width: root.hasPlayer ? parent.width - 2 : 0
       height: 17
-      x: 1; y: 9
-      color: Config.selectedColor
+      x: 1; y: 5 + root.titleRowHeight
+      color: Config.surface2Color
       Behavior on width {
         NumberAnimation{ easing.type: Easing.OutCubic; duration: 300 }
       }
@@ -61,7 +70,7 @@ BasicItem {
 
     Rectangle {
       anchors.fill: parent
-      color: Config.accentColor
+      color: Config.primaryColor
       opacity: root.hasPlayer ? 0 : 0.15
       radius: 10
       Behavior on opacity {
@@ -73,7 +82,7 @@ BasicItem {
   Rectangle {
     anchors.fill: avatarImg
     anchors.margins: avatarImg.visible ? -2 : 0
-    color: avatarImg.visible ? '#7c918d' : '#ceddda'
+    color: avatarImg.visible ? Config.outlineVariantColor : Config.primaryContainerColor
     radius: 6
     // visible: avatarImg.visible
   }
@@ -81,7 +90,7 @@ BasicItem {
   Rectangle {
     height: 15
     width: parent.width
-    color: '#ceddda'
+    color: Config.primaryContainerColor
     anchors.bottom: parent.bottom
     anchors.bottomMargin: 15
     visible: !root.hasPlayer
@@ -89,6 +98,7 @@ BasicItem {
 
   Rectangle {
     id: avatarImg
+    objectName: "waitingPlayerAvatar"
     height: 58
     width: 58
     radius: 5
@@ -98,6 +108,7 @@ BasicItem {
       left: parent.left
       top: parent.top
       margins: 10
+      topMargin: 6 + root.titleRowHeight
     }
 
     Image {
@@ -120,15 +131,15 @@ BasicItem {
       height: 14
       radius: 1
       x: 1; y: 1
-      color: '#dfc324'
+      color: Config.primaryColor
       border.width: 1
-      border.color: '#c2a216'
+      border.color: Config.accentLineColor
       visible: Self?.id === root.playerid
       Text {
-        text: "自己"
-        color: '#fffadf'
+        text: Lua.tr("Self")
+        color: Config.primaryTextColor
         font.bold: true
-        font.pixelSize: 11
+        font.pixelSize: 12
         verticalAlignment: Text.AlignVCenter
         horizontalAlignment: Text.AlignHCenter
         anchors.fill: parent
@@ -145,9 +156,9 @@ BasicItem {
       color: '#922b2b'
       clip: true
       Text {
-        text: "已屏蔽"
+        text:  Lua.tr("Blocked")
         font.bold: true
-        font.pixelSize: 11
+        font.pixelSize: 12
         font.letterSpacing: 3
         color: '#e8eee5'
         verticalAlignment: Text.AlignVCenter
@@ -160,50 +171,45 @@ BasicItem {
     }
   }
 
-  Text {
-    id: screenNameText
-    color: Config.inkColor
-    text: root.screenName
-    // visible: !Config.hideScreenName
-    font.pixelSize: 14
-    font.family: "Arial"
-    horizontalAlignment: Text.AlignHCenter
-    verticalAlignment: Text.AlignTop
+  Column {
+    id: statusColumn
     anchors {
-      left: avatarImg.right
       top: avatarImg.top
+      left: avatarImg.right
       right: parent.right
       leftMargin: 10
       rightMargin: 10
     }
-  }
-
-  Column {
-    anchors {
-      top: screenNameText.bottom
-      left: avatarImg.right
-      right: parent.right
-      margins: 10
-      topMargin: 5
-    }
     height: implicitHeight
     spacing: 4
+
+    Text {
+      id: screenNameText
+      width: parent.width
+      text: root.screenName
+      elide: Text.ElideRight
+      color: Config.surfaceTextColor
+      font.pixelSize: 14
+      font.family: Config.fontBody
+      horizontalAlignment: Text.AlignHCenter
+      verticalAlignment: Text.AlignTop
+    }
 
     Rectangle {
       width: root.ready ? 30 : 40
       height: 16
       anchors.horizontalCenter: parent.horizontalCenter
       radius: 3
-      color: root.ready ? '#81aa65' : '#555555'
+      color: root.ready ? Config.successContainerColor : Config.surface2Color
       visible: root.hasPlayer && !root.isOwner
       Text {
-        text: root.ready ? "准备" : "未准备"
+        text: root.ready ? Lua.tr("Ready") : Lua.tr("Unready")
         font.bold: true
         anchors.fill: parent
-        color: "white"
+        color: root.ready ? Config.successContainerTextColor : Config.surfaceTextColor
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
-        font.pixelSize: 10
+        font.pixelSize: 12
       }
       Behavior on width {
         NumberAnimation{ easing.type: Easing.OutCubic; duration: 300 }
@@ -218,22 +224,36 @@ BasicItem {
       color: '#920707'
       visible: root.isOwner
       Text {
-        text: "房主"
+        text: Lua.tr("Room Owner")
         font.bold: true
         anchors.fill: parent
         color: "white"
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
-        font.pixelSize: 10
+        font.pixelSize: 12
       }
     }
 
-    TitleItem {
-      id: playerTitle
+    Rectangle {
+      objectName: "waitingAchievementBadge"
+      readonly property int points: typeof root.accountTitle.achievementPoints === "number"
+        ? root.accountTitle.achievementPoints : -1
+      visible: root.hasPlayer && points >= 0
+      width: Math.min(parent.width, achPtsTxt.implicitWidth + 10)
+      height: 15
       anchors.horizontalCenter: parent.horizontalCenter
-      visible: root.hasPlayer && root.title
-      title: root.title
-      style: "orange"
+      radius: 3
+      color: Config.primaryContainerColor
+      border.color: Config.primaryColor
+      border.width: 1
+      Text {
+        id: achPtsTxt
+        anchors.centerIn: parent
+        text: "战功 " + parent.points
+        font.pixelSize: 12
+        font.bold: true
+        color: Config.primaryColor
+      }
     }
   }
 
@@ -268,13 +288,13 @@ BasicItem {
             text: "胜:"
             font.pixelSize: 12
             font.bold: true
-            color: '#585858'
+            color: Config.surfaceVarTextColor
           }
           Text {
             text: root.winRate.toString() + "%"
             font.pixelSize: 12
             font.bold: true
-            color: '#212627'
+            color: Config.surfaceTextColor
           }
         }
 
@@ -284,13 +304,13 @@ BasicItem {
             text: "局:"
             font.pixelSize: 12
             font.bold: true
-            color: '#585858'
+            color: Config.surfaceVarTextColor
           }
           Text {
             text: root.totalGame.toString()
             font.pixelSize: 12
             font.bold: true
-            color: '#212627'
+            color: Config.surfaceTextColor
           }
         }
 
@@ -300,13 +320,13 @@ BasicItem {
             text: "逃:"
             font.pixelSize: 12
             font.bold: true
-            color: '#585858'
+            color: Config.surfaceVarTextColor
           }
           Text {
             text: root.escapeRate.toString() + "%"
             font.pixelSize: 12
             font.bold: true
-            color: root.escapeRate > 30 ? "#a40000" : '#212627'
+            color: root.escapeRate > 30 ? Config.errorColor : Config.surfaceTextColor
           }
         }
 
@@ -317,7 +337,7 @@ BasicItem {
             text: "时:"
             font.pixelSize: 12
             font.bold: true
-            color: '#585858'
+            color: Config.surfaceVarTextColor
           }
           Text {
             text: {
@@ -335,7 +355,7 @@ BasicItem {
             }
             font.pixelSize: 12
             font.bold: true
-            color: '#212627'
+            color: Config.surfaceTextColor
           }
         }
 
@@ -343,186 +363,41 @@ BasicItem {
     }
   }
 
-  Rectangle {
+  TitleItem {
+    id: playerTitle
+    objectName: "waitingPlayerTitle"
+    anchors.horizontalCenter: parent.horizontalCenter
+    anchors.top: parent.top
+    anchors.topMargin: 4
+    visible: !Config.hideAllTitles && root.hasPlayer && (root.accountTitle.title !== "" || root.title !== "")
+    // Keep the artwork's proportions inside the shared title row above player information.
+    width: Math.min(Math.max(0, root.width - 20), TitleBank.badgeWidth)
+    height: visible ? TitleBank.heightForWidth(width) : 0
+    title: root.accountTitle.title ? "【" + root.accountTitle.title + "】" : root.title
+    style: root.accountTitle.style || "orange"
+  }
+
+  PlayerActions {
     id: panel
-    width: 100
-    height: 0
-    x: 70
-    color: '#e9e9e6'
-    border.width: root.hasPlayer ? 1 : 0
-    border.color: '#4e7963'
-    visible: height > 10 && root.hasPlayer
-    clip: true
-
-    Flow {
-      id: buttonFlow
-      width: parent.width
-
-      WButton {
-        id: flowerButton
-        width: parent.width/2
-        height: 50
-        text: Lua.tr("Give Flower")
-        title.anchors.topMargin: 20
-        bg.radius: 0
-        Image {
-          anchors.horizontalCenter: parent.title.horizontalCenter
-          y: 6
-          width: 24; height: 24
-          source: SkinBank.pixAnimDir + "/flower/egg3"
-        }
-        onClicked: {
-          if (!enabled) return;
-          enabled = false;
-          roomScene.givePresent("Flower", root.playerid);
-          roomScene.areaHandler.closeItem();
-        }
-      }
-
-      WButton {
-        id: eggButton
-        width: parent.width/2
-        height: 50
-        text: Lua.tr("Give Egg")
-        title.anchors.topMargin: 20
-        bg.radius: 0
-        Image {
-          anchors.horizontalCenter: parent.title.horizontalCenter
-          y: 6
-          width: 18; height: 22
-          source: SkinBank.pixAnimDir + "/egg/egg"
-        }
-        onClicked: {
-          if (!enabled) return;
-          enabled = false;
-          if (Math.random() < 0.03) {
-            roomScene.givePresent("GiantEgg", root.playerid);
-          } else {
-            roomScene.givePresent("Egg", root.playerid);
-          }
-          roomScene.areaHandler.closeItem();
-        }
-      }
-
-      WButton {
-        id: wineButton
-        width: parent.width/2
-        height: 50
-        text: Lua.tr("Give Wine")
-        title.anchors.topMargin: 20
-        bg.radius: 0
-        Image {
-          anchors.horizontalCenter: parent.title.horizontalCenter
-          y: 6
-          width: 21; height: 21
-          source: SkinBank.pixAnimDir + "/wine/shoe"
-        }
-        onClicked: {
-          if (!enabled) return;
-          enabled = false;
-          roomScene.givePresent("Wine", root.playerid);
-          roomScene.areaHandler.closeItem();
-        }
-      }
-
-      WButton {
-        id: shoeButton
-        width: parent.width/2
-        height: 50
-        text: Lua.tr("Give Shoe")
-        title.anchors.topMargin: 20
-        bg.radius: 0
-        Image {
-          anchors.horizontalCenter: parent.title.horizontalCenter
-          y: 6
-          width: 17; height: 23
-          source: SkinBank.pixAnimDir + "/shoe/shoe"
-        }
-        onClicked: {
-          if (!enabled) return;
-          enabled = false;
-          roomScene.givePresent("Shoe", root.playerid);
-          roomScene.areaHandler.closeItem();
-        }
-      }
-
-      WButton {
-        text: {
-          const name = root.screenName;
-          const blocked = !Config.blockedUsers.includes(name);
-          return blocked ? Lua.tr("Block Chatter") : Lua.tr("Unblock Chatter");
-        }
-        enabled: root.playerid !== Self?.id && root.playerid > 0
-        width: parent.width
-        textFont.pixelSize: 18
-        height: 35
-        bg.radius: 0
-        onClicked: {
-          if (!enabled) return;
-          const name = root.screenName;
-          const idx = Config.blockedUsers.indexOf(name);
-          if (idx === -1) {
-            if (name === "") return;
-            Config.blockedUsers.push(name);
-          } else {
-            Config.blockedUsers.splice(idx, 1);
-          }
-          Config.blockedUsersChanged();
-          roomScene.areaHandler.closeItem();
-        }
-      }
-
-      WButton {
-        text: Lua.tr("Kick From Room")
-        visible: {
-          if (!roomScene.isOwner) return false;
-          if (root.playerid === Self.id) return false;
-          if (root.playerid < -1) {
-            const { minComp, curComp } = Lua.getCompNum();
-            return curComp > minComp;
-          }
-          return true;
-        }
-        width: parent.width
-        title.color: 'snow'
-        textFont.pixelSize: 18
-        height: 35
-        bg.color: "#a40000"
-        bg.radius: 0
-        border.color: '#800c0c'
-        onClicked: {
-          if (!enabled) return;
-          Cpp.notifyServer("KickPlayer", Math.floor(root.playerid));
-          roomScene.sendDanmu(Lua.tr("Player %1 Kicked by %2").arg(root.screenName).arg(Self.screenName));
-          roomScene.areaHandler.closeItem();
-        }
-      }
-    }
-
-    function show() {
-      flowerButton.enabled = true;
-      eggButton.enabled = true;
-      wineButton.enabled = Math.random() < 0.3;
-      shoeButton.enabled = Math.random() < 0.3;
-      height = buttonFlow.height;
-    }
-
-    function close() {
-      height = 0;
-    }
-
-    Behavior on height {
-      NumberAnimation{ easing.type: Easing.OutCubic; duration: 200 }
-    }
+    x: 68
+    y: 16
+    playerid: root.playerid
+    screenName: root.screenName
   }
 
   onClicked: {
-    if (enabled) roomScene.areaHandler.show(panel);
+    if (root.hasPlayer) {
+      roomScene.areaHandler.show(panel);
+    } else {
+      root.emptySeatClicked();
+    }
   }
 
   onRightClicked: {
     roomScene.areaHandler.closeItem();
-    if (enabled) roomScene.areaHandler.show(panel);
+    if (root.hasPlayer) {
+      roomScene.areaHandler.show(panel);
+    }
   }
 
   function chat(msg) {

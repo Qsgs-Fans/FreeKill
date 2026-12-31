@@ -1,6 +1,8 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 import QtQuick
-import QtQuick.Layouts
 import QtQuick.Controls
+import QtQuick.Layouts
 import QtQuick.Window
 
 import Fk
@@ -38,12 +40,26 @@ W.PageBase {
     }
   }
 
-  GameCommon.BackgroundMedia {
-    source: Config.lobbyBg
-    fallbackSource: Cpp.path + "/image/background"
+  W.SceneCanvas {
     anchors.fill: parent
-    visible: !(mainStack.currentItem instanceof Common.RoomPage)
-    onFailed: App.showToast("大厅背景无法播放，已显示默认背景")
+  }
+
+  Item {
+    id: lobbyWallpaperLayer
+    anchors.fill: parent
+    visible: !root.busy && mainStack.currentItem !== null
+             && mainStack.currentItem.usesLobbyWallpaper === true
+
+    GameCommon.BackgroundMedia {
+      source: Config.lobbyBg
+      fallbackSource: Cpp.path + "/image/background"
+      anchors.fill: parent
+      onFailed: App.showToast("大厅背景无法播放，已显示默认背景")
+    }
+
+    W.WallpaperVignette {
+      anchors.fill: parent
+    }
   }
 
   FontLoader {
@@ -63,6 +79,7 @@ W.PageBase {
 
   StackView {
     id: mainStack
+    property alias wallpaperLayer: lobbyWallpaperLayer
     visible: !root.busy
     anchors.fill: parent
   }
@@ -71,33 +88,34 @@ W.PageBase {
     id: busyCard
     visible: root.busy === true
     anchors.centerIn: parent
-    width: Math.min(540, parent.width * 0.78)
-    height: busyCol.implicitHeight + 44
-    radius: 16
+    width: Math.min(720, parent.width * 0.92)
+    height: busyCol.implicitHeight + 59
+    radius: 21
     color: Config.surfaceColor
     border.width: 1
-    border.color: Config.lineColor
+    border.color: Config.outlineVariantColor
 
     ColumnLayout {
       id: busyCol
       anchors.centerIn: parent
-      width: parent.width - 48
-      spacing: 12
+      width: parent.width - 64
+      spacing: 16
 
       RowLayout {
         Layout.fillWidth: true
-        spacing: 10
+        spacing: 13
 
         Item { Layout.fillWidth: true }
+        W.BrandSeal { size: 43 }
 
         Text {
-          Layout.maximumWidth: busyCol.width - 52
+          Layout.maximumWidth: busyCol.width - 69
           horizontalAlignment: Text.AlignHCenter
           wrapMode: Text.Wrap
           text: root.busyText !== "" ? root.busyText : "正在加载…"
-          color: Config.inkColor
-          font.family: "Microsoft YaHei UI"
-          font.pixelSize: 15
+          color: Config.surfaceTextColor
+          font.family: Config.fontBody
+          font.pixelSize: 20
           font.weight: Font.DemiBold
         }
         Item { Layout.fillWidth: true }
@@ -108,9 +126,9 @@ W.PageBase {
         property int idx: 0
         visible: root.tipList.length > 0
         text: root.tipList[idx] ?? ""
-        color: Config.mutedColor
-        font.family: "Microsoft YaHei UI"
-        font.pixelSize: 13
+        color: Config.surfaceVarTextColor
+        font.family: Config.fontBody
+        font.pixelSize: 17
         textFormat: Text.RichText
         Layout.fillWidth: true
         horizontalAlignment: Text.AlignHCenter
@@ -137,7 +155,7 @@ W.PageBase {
       Rectangle {
         id: track
         Layout.fillWidth: true
-        implicitHeight: 6
+        implicitHeight: 8
         radius: height / 2
         color: Config.selectedColor
         clip: true
@@ -162,20 +180,106 @@ W.PageBase {
 
   Popup {
     id: errDialog
-    property string txt: ""
+    property var messages: []
+    property string txt: messages.join("\n\n--------------------\n\n")
     modal: true
     anchors.centerIn: parent
-    width: Math.min(contentWidth + 24, Config.winWidth * 0.9)
-    height: Math.min(contentHeight + 24, Config.winHeight * 0.9)
-    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-    padding: 12
-    contentItem: Text {
-      color: Config.inkColor
-      text: errDialog.txt
-      wrapMode: Text.WordWrap
+    width: Math.min(Math.max(errText.implicitWidth + 48, 380), Config.winWidth * 0.88)
+    height: Math.min(Math.max(errText.implicitHeight + 110, 180), Config.winHeight * 0.86)
+    closePolicy: Popup.NoAutoClose
+    padding: 0
+    onClosed: messages = []
 
-      W.TapHandler {
-        onTapped: errDialog.close();
+    Overlay.modal: Rectangle {
+      color: Config.scrimColor
+    }
+
+    background: Rectangle {
+      radius: 16
+      color: Config.surfaceColor
+      border.width: 1
+      border.color: Config.outlineVariantColor
+    }
+
+    contentItem: ColumnLayout {
+      spacing: 0
+
+      RowLayout {
+        Layout.fillWidth: true
+        Layout.preferredHeight: 46
+        Layout.leftMargin: 18
+        Layout.rightMargin: 14
+        spacing: 8
+
+        W.UiIcon {
+          name: "info"
+          size: 17
+          iconColor: Config.errorColor
+        }
+
+        Text {
+          text: "错误详情"
+          color: Config.surfaceTextColor
+          font.family: Config.fontBody
+          font.pixelSize: 15
+          font.weight: Font.DemiBold
+        }
+
+        Item { Layout.fillWidth: true }
+
+        W.MIconButton {
+          iconName: "close"
+          onClicked: errDialog.close()
+        }
+      }
+
+      Rectangle {
+        Layout.fillWidth: true
+        height: 1
+        color: Config.outlineVariantColor
+      }
+
+      Flickable {
+        id: errFlick
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        Layout.margins: 16
+        contentWidth: width
+        contentHeight: errText.implicitHeight
+        clip: true
+        ScrollBar.vertical: W.CommonScrollBar {}
+
+        Text {
+          id: errText
+          color: Config.surfaceTextColor
+          font.family: Config.fontMono
+          font.pixelSize: 13
+          width: errFlick.width - 8
+          text: errDialog.txt
+          wrapMode: Text.WordWrap
+        }
+      }
+
+      Rectangle {
+        Layout.fillWidth: true
+        height: 1
+        color: Config.outlineVariantColor
+      }
+
+      RowLayout {
+        Layout.fillWidth: true
+        Layout.preferredHeight: 50
+        Layout.leftMargin: 16
+        Layout.rightMargin: 16
+
+        Item { Layout.fillWidth: true }
+
+        W.MButton {
+          id: errCloseBtn
+          variant: "gold"
+          text: qsTr("Close")
+          onClicked: errDialog.close()
+        }
       }
     }
   }
@@ -192,6 +296,14 @@ W.PageBase {
     anchors.bottomMargin: Math.round((classicStyle ? 10 : 14) * toastScale)
   }
 
+  Common.RoomInvitationPrompt {}
+
+  // 在大厅空闲时显示称号 Toast，不打断对局或回放。
+  Common.TitleGrantCard {
+    canShow: !root.busy && !root.closing && mainStack.depth >= 2 && !RoomInvites.inRoom
+             && !Config.replaying && Config.pendingTitleGrants.length > 0
+  }
+
   Loader {
     id: splashLoader
     anchors.fill: parent
@@ -200,7 +312,7 @@ W.PageBase {
   Connections {
     target: Mediator
     function onCommandGot(sender, command, data) {
-      let error = true;
+      let error = !["TitleProfile", "PlayerTitle", "PlayerTitlesSnapshot", "AchievementProfile", "TitleGranted", "CloudBanSchemes", "RoomInviteSettings", "RoomInvitePlayers", "RoomInviteResult", "RoomInvitation", "RoomInvitationClosed"].includes(command);
       if (root.canHandleCommand(command)) {
         root.handleCommand(sender, command, data);
         error = false;
@@ -215,7 +327,6 @@ W.PageBase {
           break;
         }
       }
-      if (error) console.warn("Unknown command " + command + "!");
     }
   }
 
@@ -233,30 +344,29 @@ W.PageBase {
   }
 
   function errorMessage(sender, data) {
-    let log = Logic.translateErrorMsg(data);
-    
+    let log = Logic.translateErrorMsg(data, Config.language);
     console.log("ERROR: " + log);
     App.showToast(log, 5000);
     busy = false;
   }
 
   function errorDialog(sender, data) {
-    let log;
-    try {
-      const a = JSON.parse(data);
-      log = qsTr(a[0]).arg(a[1]);
-    } catch (e) {
-      log = qsTr(data);
-    }
-
-    // console.log("ERROR: " + log);
-    Cpp.showDialog("warning", log, data);
+    let log = Logic.translateErrorMsg(data, Config.language);
+    // 中文白名单提示已包含完整引导，跳过客户端内置的旧 help 副文案
+    const orig = (Config.language && Config.language.startsWith("zh_") && data === "user name not in whitelist")
+      ? ""
+      : data;
+    Cpp.showDialog("warning", log, orig);
     busy = false;
   }
 
   function errorPopup(sender, data) {
-    errDialog.txt = data;
-    errDialog.open();
+    if (data !== "" && !errDialog.messages.includes(data)) {
+      errDialog.messages = errDialog.messages.concat([data]);
+    }
+    if (!errDialog.opened) {
+      errDialog.open();
+    }
   }
 
   function updateAvatar(sender, data) {
@@ -278,16 +388,12 @@ W.PageBase {
     Config.serverMotd = motd;
     Config.serverHiddenPacks = hiddenPacks;
 
-    // 历史问题：相当多版本的data[2]是布尔，表示是否允许BOT
     if (typeof enabledFeatures !== "object") {
       const enableBots = enabledFeatures;
       const features = [];
-
       if (enableBots) features.push("AddRobot");
       if (data[3]) features.push("ChangeRoom");
-
       Config.serverFeatures = features;
-
     } else if (enabledFeatures instanceof Array) {
       Config.serverFeatures = enabledFeatures;
     }
@@ -305,7 +411,6 @@ W.PageBase {
     while (mainStack.depth > 1) {
       App.quitPage();
     }
-
     tryUpdatePackage();
   }
 
@@ -324,8 +429,7 @@ W.PageBase {
   }
 
   function chat(sender, data) {
-    // jsonData: { string userName, string general, string time, string msg }
-    const current = mainStack.currentItem;  // lobby or room
+    const current = mainStack.currentItem;
     const pid = data.sender;
     let userName = data.userName;
     const general = Lua.tr(data.general);
@@ -341,19 +445,19 @@ W.PageBase {
       data.userName = "Player";
     }
 
+    const nameTone = Config.darkMode ? "#94C8FF" : "#245D98";
     let text;
     if (general === "") {
-      text = `<font color="#3598E8">[${time}] ${userName}:</font> ${msg}`;
+      text = `<font color="${nameTone}">[${time}] ${userName}:</font> ${msg}`;
     } else {
-      text = `<font color="#3598E8">[${time}] ${userName}` +
-      `(${general}):</font> ${msg}`;
+      text = `<font color="${nameTone}">[${time}] ${userName}(${general}):</font> ${msg}`;
     }
 
     current.addToChat(pid, data, text);
   }
 
   function makeServerMessage(sender, data) {
-    const current = mainStack.currentItem;  // lobby or room
+    const current = mainStack.currentItem;
     current.sendDanmu('<font color="grey"><b>[Server] </b></font>' + data);
   }
 
@@ -370,7 +474,6 @@ W.PageBase {
 
     addCallback(Command.ErrorMsg, errorMessage);
     addCallback(Command.ErrorDlg, errorDialog);
-    // 此为cpp手误 不加入Command
     addCallback("ErrorDialog", errorPopup);
 
     addCallback(Command.UpdateAvatar, updateAvatar);
@@ -381,7 +484,6 @@ W.PageBase {
     addCallback(Command.UpdatePackage, setDownloadData);
     addCallback(Command.BackToStart, backToStart);
 
-    // FIXME: 放进一个Lobby和Room的共同基类内
     addCallback(Command.Chat, chat);
     addCallback(Command.ServerMessage, makeServerMessage);
 

@@ -33,8 +33,15 @@ function ChangeProperty:main()
         arg2 = data.role,
       }
     end
-    data.results["roleChange"] = {player.role, data.role}
+    data.results["roleChange"] = { player.role, data.role }
     room:setPlayerProperty(player, "role", data.role)
+
+    --如果只剩一阵营则游戏结束
+    if table.every(room:getAlivePlayers(false), function (p)
+      return p:isFriend(player)
+    end) then
+      room:gameOver(player:getFriends(true, true))
+    end
   end
 
   local isLord = (player.role == "lord" and player.role_shown) and room:isGameMode("role_mode")
@@ -269,7 +276,6 @@ end
 ---@param params RemoveDeputyParams
 function MiscEventWrappers:removeDeputy(player, params)
   if player.deputyGeneral == "" then return end
-  ---@cast self Room
   params.send_log = params.send_log or true
 
   ChangeProperty:create(PropertyChangeData:new{

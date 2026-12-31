@@ -1,67 +1,66 @@
 import QtQuick
-import QtQuick.Shapes
-import Qt5Compat.GraphicalEffects
+import Fk
 
 Item {
   id: root
-  width: titlePolyShape.len
-  height: titlePolyShape.tall
+  implicitWidth: TitleBank.badgeWidth
+  implicitHeight: TitleBank.badgeHeight
+  width: implicitWidth
+  height: TitleBank.heightForWidth(width)
+  clip: true
+  property bool preview: false
+  visible: preview || !Config.hideAllTitles
   property string title: ""
   property string style: "indigo"
-  Shape {
-    anchors.fill:parent
-
-    layer.enabled: true
-    layer.effect: DropShadow {
-      horizontalOffset: 2
-      verticalOffset: 1
-      radius: 4
-      samples: 70
-      color: "#40000000"
+  readonly property var appearance: TitleBank.resolve(style)
+  readonly property var customItem: customTitle.item
+  property bool customReady: false
+  Rectangle {
+    objectName: "titleBackplate"
+    anchors.fill: parent
+    radius: Math.min(4, height / 4)
+    color: root.appearance.background || "#838383"
+    border.color: root.appearance.border || "#cecccd"
+    border.width: 1
+    // Transparent/illustrated badges bring their own plate. Other styles keep this shared background.
+    visible: !root.customReady || root.appearance.backgroundMode !== "component"
+    Rectangle {
+      anchors.fill: parent
+      anchors.margins: 2
+      radius: Math.max(0, parent.radius - 1)
+      color: "transparent"
+      border.width: .5
+      border.color: "#55ffffff"
     }
-
-    ShapePath {
-      id: titlePolyShape
-      strokeColor: styles[root.style][0]
-      strokeWidth: 2
-      fillColor: styles[root.style][1]
-      startX: 0; startY: 0
-      property real len: Math.min(Math.max(40, titleText.implicitWidth + 20), 100)
-      property real tall: 14
-      property var styles: {
-        "yellow": ['#e7dc7b', '#d3c93b'],
-        "red":    ['#e79a7b', '#d3403b'],
-        "green":  ['#afc96a', '#78b12f'],
-        "indigo": ['#7be7d5', '#32beb3'],
-        "blue":   ['#7baae7', '#3b78d3'],
-        "purple": ['#ad7be7', '#643bd3'],
-        "pink":   ['#e0a1c6', '#d4579c'],
-        "orange": ['#d3a36c', '#ce7f35'],
-        "grey":   ['#cecccd', '#838383'],
-      }
-      PathPolyline {
-        path: [
-          Qt.point(0, 0),
-          Qt.point(titlePolyShape.len, 0),
-          Qt.point(titlePolyShape.len-(titlePolyShape.tall/2), titlePolyShape.tall/2),
-          Qt.point(titlePolyShape.len, titlePolyShape.tall),
-          Qt.point(0, titlePolyShape.tall),
-          Qt.point(titlePolyShape.tall/2, titlePolyShape.tall/2)
-        ]
-      }
-      PathLine { x: 0; y: 0 }  // 闭合回到起点
-    }
-
+  }
+  Loader {
+    id: customTitle
+    active: root.visible && (root.preview || !Config.hideAllTitles)
+    anchors.fill: parent
+    source: TitleBank.componentSource(root.style)
+    visible: root.customReady
+    onLoaded: root.customReady = item !== null && ("title" in item)
+    onStatusChanged: if (status !== Loader.Ready) root.customReady = false
+  }
+  Binding {
+    target: root.customItem
+    property: "title"
+    value: root.title
+    when: root.customReady
   }
   Text {
     id: titleText
     height: parent.height
-    width: implicitWidth
+    width: parent.width - 12
+    elide: Text.ElideRight
     anchors.horizontalCenter: parent.horizontalCenter
     text: root.title
     font.bold: true
-    font.pixelSize: 10
-    color: "snow"
+    font.pixelSize: Math.max(1, 14 * root.height / TitleBank.badgeHeight)
+    font.family: root.appearance.fontFamily || "Arial"
+    textFormat: Text.PlainText
+    visible: !root.customReady
+    color: root.appearance.color || "snow"
     horizontalAlignment: Text.AlignHCenter
     verticalAlignment: Text.AlignVCenter
   }

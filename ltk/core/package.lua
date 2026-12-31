@@ -146,8 +146,17 @@ end
 --- 会加载这个自己含有的所有武将、卡牌以及游戏模式。
 ---@param engine Engine
 function Package:install(engine)
+  local detailed = self.name
+  if (self.extensionName) then
+    detailed = "{{".. detailed .. " in " .. self.extensionName .. "}}"
+  end
   if engine.packages[self.name] ~= nil then
-    error(string.format("Duplicate package %s detected", self.name))
+    local first = engine.packages[self.name]
+    local first_detailed = first.name
+    if first.extensionName then
+      first_detailed = "{{".. first_detailed .. " in " .. first.extensionName .. "}}"
+    end
+    error(string.format("Duplicate package %s detected, first package: %s", detailed, first_detailed))
   end
   engine.packages[self.name] = self
   table.insert(engine.package_names, self.name)
@@ -177,7 +186,7 @@ function Package:install(engine)
     if not engine.skin_packages[g] then engine.skin_packages[g] = {} end
     for name, skin in pairs(skins) do
       if engine.skin_packages[g][name] then
-        fk.qWarning("Warning: duplicated skin name: " .. skin .. "between two extensions. general: " .. g)
+        fk.qWarning(string.format("Warning: duplicated skin name: %s between %s and other extension(s). general: %s", skin.name, detailed, g))
       end
       engine.skin_packages[g][name] = skin
     end
@@ -185,6 +194,7 @@ function Package:install(engine)
 end
 
 -- 加载所有皮肤拓展
+local _skin_register_order = 0
 ---@param skinPak SkinPackageSpec
 function Package:addSkinPackage(skinPak)
   skinPak.path = skinPak.path or "/image/skins"
@@ -193,22 +203,10 @@ function Package:addSkinPackage(skinPak)
     pkg_path = skinPak.url  --[[@as string]]
   end
   for _, arr in ipairs(skinPak.content) do
-    local version = arr.version
-    if version == nil then
-      version = arr.revision
-    end
-    if version == nil then
-      version = skinPak.version
-    end
-    if version == nil then
-      version = skinPak.revision
-    end
-    if version ~= nil then
-      version = tostring(version)
-      if version == "" then
-        version = nil
-      end
-    end
+    local rev = arr.revision
+    if rev == nil then rev = arr.version end
+    if rev == nil then rev = skinPak.revision end
+    if rev == nil then rev = skinPak.version end
     for _, g in ipairs(arr.enabled_generals) do
       if g ~= "" then
         self.skin_specs[g] = self.skin_specs[g] or {}
@@ -217,19 +215,23 @@ function Package:addSkinPackage(skinPak)
           if self.skin_specs[g][skin_name] then
             fk.qWarning("Warning: duplicated skin name: " .. skin_name .. " in extension " .. self.extensionName .. ". general: " .. g)
           end
+          _skin_register_order = _skin_register_order + 1
           self.skin_specs[g][skin_name] = { --[[@as SkelSkinContent]]
             name = skin_name,
             path = pkg_path,
-            version = version,
             is_skel = true,
             files = arr.files,
+            revision = rev,
+            order = _skin_register_order,
             bg = arr.bg,
             body = arr.body,
+            front = arr.front,
             extra_data = arr.extra_data,
           }
         else
           for _, skin in ipairs(arr.skins) do
-            local skin_content = { name = skin, path = pkg_path, version = version, is_skel = false } ---@type SkinContent
+            _skin_register_order = _skin_register_order + 1
+            local skin_content = { name = skin, path = pkg_path, revision = rev, is_skel = false, order = _skin_register_order } ---@type SkinContent
             if self.skin_specs[g][skin] then
               fk.qWarning("Warning: duplicated skin name: " .. skin .. " in extension " .. self.extensionName .. ". general: " .. g)
             end

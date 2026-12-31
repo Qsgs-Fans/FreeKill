@@ -33,6 +33,7 @@ function Client:initialize(_client)
   self:addCallback("ShowCard", self.showCard)
   self:addCallback("LoseSkill", self.loseSkill)
   self:addCallback("AddSkill", self.addSkill)
+  self:addCallback("PrelightSkill", self.prelightSkill)
   self:addCallback("AddStatusSkill", self.addStatusSkill)
   self:addCallback("AskForSkillInvoke", self.askForSkillInvoke)
   self:addCallback("AskForUseActiveSkill", self.askForUseActiveSkill)
@@ -67,37 +68,12 @@ function Client:initialize(_client)
 
   self.disabled_packs = {}
   self.disabled_generals = {}
+  self.disabled_cards = {}
 end
 
-function Client:enterRoom(_data)
-  ClientBase.enterRoom(self, _data)
-  self = ClientInstance
-
-  local data = _data[3]
-  table.insertTableIfNeed(
-    data.disabledPack,
-    Fk.game_mode_disabled[data.gameMode] or Util.DummyTable
-  )
-  self.disabled_packs = data.disabledPack
-  self.disabled_generals = data.disabledGenerals
-end
-
-function Client:changeRoom(_data)
-  ClientBase.changeRoom(self, _data)
-  self = ClientInstance
-
-  local data = _data[3]
-  table.insertTableIfNeed(
-    data.disabledPack,
-    Fk.game_mode_disabled[data.gameMode] or Util.DummyTable
-  )
-  self.disabled_packs = data.disabledPack
-  self.disabled_generals = data.disabledGenerals
-end
-
-function Client:startGame()
+function Client:startGame(...)
   self.alive_players = table.simpleClone(self.players)
-  ClientBase.startGame(self)
+  ClientBase.startGame(self, ...)
 end
 
 ---@param msg LogMessage
@@ -236,6 +212,19 @@ function Client:appendLog(msg, visible_data)
   -- Ltk的appendLog自成一个函数了，来点动画小巧思不过分.jpg
   if msg.type:startsWith("#InvokeSkill") then
     self:notifyUI("Ltk.SkillInvoked", text)
+  end
+  -- #KillPlayer records the victim in from and the killer in to[1].
+  if msg.type == "#KillPlayer" and msg.to and msg.to[1] and msg.to[1] ~= msg.from then
+    self:notifyUI("Ltk.SkinAction", { player = msg.to[1], action = "kill" })
+  end
+  -- Card-use logs already carry the public real/virtual card. Do not infer attacks
+  -- from translated text, target indication lines, or ask-for-card requests.
+  if msg.type == "#UseCard" or msg.type == "#UseCardToTargets" or msg.type == "#UseCardToCard" then
+    local card = (msg.card or Util.DummyTable)[1]
+    if type(card) == "number" then card = card > 0 and Fk:getCardById(card, true) or nil end
+    if type(card) == "table" and card.is_damage_card and msg.from then
+      self:notifyUI("Ltk.SkinAction", { player = msg.from, action = "attack" })
+    end
   end
 end
 
@@ -675,7 +664,7 @@ end
 -- 更新限定技，觉醒技、转换技、使命技在武将牌旁边的技能UI
 ---@param pid integer @ 技能拥有角色id
 ---@param skill Skill @ 要更新的技能
-local function updateLimitSkill(pid, skill)
+function Client:updateLimitSkill(pid, skill)
   if not skill.visible then return end
   local player = ClientInstance:getPlayerById(pid)
   local times = -2
@@ -699,6 +688,11 @@ local function updateLimitSkill(pid, skill)
   end
 end
 
+function Client:canViewFakeSkill()
+  if not self.observing or self.replaying then return true end
+  return self:getSettings("enableObserverViewFakeSkills")
+end
+
 function Client:loseSkill(data)
   -- jsonData: [ int player_id, string skill_name ]
   local id, skill_name, fake = data[1], data[2], data[3]
@@ -707,8 +701,14 @@ function Client:loseSkill(data)
 
   if fake then
     target:loseFakeSkill(skill)
+    table.removeOne(target._manually_fake_skills or {}, skill)
   else
     target:loseSkill(skill)
+  end
+
+  if fake and not self:canViewFakeSkill() then
+    self:updateLimitSkill(id, skill)
+    return
   end
 
   if not fake then
@@ -745,7 +745,7 @@ function Client:loseSkill(data)
     end
   end
 
-  updateLimitSkill(id, skill)
+  self:updateLimitSkill(id, skill)
 end
 
 function Client:addSkill(data)
@@ -756,8 +756,15 @@ function Client:addSkill(data)
 
   if fake then
     target:addFakeSkill(skill)
+    target._manually_fake_skills = target._manually_fake_skills or {}
+    table.insertIfNeed(target._manually_fake_skills, skill)
   else
     target:addSkill(skill)
+  end
+
+  if fake and not self:canViewFakeSkill() then
+    self:updateLimitSkill(id, skill)
+    return
   end
 
   if not fake then
@@ -771,7 +778,7 @@ function Client:addSkill(data)
     -- TODO：根据skel判断，是refresh和delay就不添加按钮
     local sks = { table.unpack(skill.related_skills) }
     table.insert(sks, skill)
-    table.insert(target.player_skills, skill)
+    table.insertIfNeed(target.player_skills, skill)
     local chk = false
 
     if table.find(sks, function(s) return s:isInstanceOf(TriggerSkill) and not s.is_delay_effect end) then
@@ -799,7 +806,29 @@ function Client:addSkill(data)
   end
 
 
-  updateLimitSkill(id, skill)
+  self:updateLimitSkill(id, skill)
+end
+
+function Client:prelightSkill(data)
+  if not self:canViewFakeSkill() then return end
+
+  local skill_name, isPrelight = data[1], data[2]
+  local skill = Fk.skills[skill_name]
+  if skill then
+    Self.prelighted_skills = Self.prelighted_skills or {}
+    if isPrelight then
+      table.insertIfNeed(Self.prelighted_skills, skill)
+      for _, s in ipairs(skill.related_skills) do
+        table.insertIfNeed(Self.prelighted_skills, s)
+      end
+    else
+      table.removeOne(Self.prelighted_skills, skill)
+      for _, s in ipairs(skill.related_skills) do
+        table.removeOne(Self.prelighted_skills, s)
+      end
+    end
+  end
+  self:notifyUI("PrelightSkill", data)
 end
 
 function Client:addStatusSkill(data)
@@ -888,7 +917,7 @@ function Client:addSkillUseHistory(data)
 
   local skill = Fk.skills[skill_name]
   if not skill then return end
-  updateLimitSkill(playerid, Fk.skills[skill_name])
+  self:updateLimitSkill(playerid, Fk.skills[skill_name])
 end
 
 function Client:addSkillBranchUseHistory(data)
@@ -899,7 +928,7 @@ function Client:addSkillBranchUseHistory(data)
   -- 真的有分支会改变状态吗……？
   -- local skill = Fk.skills[skill_name]
   -- if not skill then return end
-  -- updateLimitSkill(playerid, Fk.skills[skill_name])
+  -- self:updateLimitSkill(playerid, Fk.skills[skill_name])
 end
 
 function Client:setSkillUseHistory(data)
@@ -909,7 +938,7 @@ function Client:setSkillUseHistory(data)
 
   local skill = Fk.skills[skill_name]
   if not skill then return end
-  updateLimitSkill(id, Fk.skills[skill_name])
+  self:updateLimitSkill(id, Fk.skills[skill_name])
 end
 
 function Client:setSkillBranchUseHistory(data)
@@ -922,7 +951,7 @@ function Client:setSkillBranchUseHistory(data)
   -- 真的有分支会改变状态吗……？
   -- local skill = Fk.skills[skill_name]
   -- if not skill then return end
-  -- updateLimitSkill(id, Fk.skills[skill_name])
+  -- self:updateLimitSkill(id, Fk.skills[skill_name])
 end
 
 function Client:addVirtualEquip(data)
@@ -948,7 +977,7 @@ end
 
 function Client:updateQuestSkillUI(data)
   local playerId, skillName = data[1], data[2]
-  updateLimitSkill(playerId, Fk.skills[skillName])
+  self:updateLimitSkill(playerId, Fk.skills[skillName])
 end
 
 function Client:handlePrintCard(data)

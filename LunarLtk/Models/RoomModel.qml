@@ -23,10 +23,14 @@ QtObject {
 
   property int playerNum        // 房间当前游玩人数
   property int dashboardId      // 初次开局时主视角id 用于保存主视角本来的玩家防止被切视角乱掉
+  // Trust 是切换命令。等待本人状态变更后才允许再次发送，未收到回执时允许超时重试。
+  property Timer trustTimer: Timer { interval: 5000 }
+  readonly property bool trustPending: trustTimer.running
 
   property int drawPileNum      // 牌堆剩余数
   property int roundCount       // 轮数
   property int playedTime       // 对局已经过的时长
+  property real gameStartTime   // 开局时间戳（秒）
 
   property list<PhotoModel> players: [] // 所有玩家的photo所需数据（包括自己的）
 
@@ -136,8 +140,13 @@ QtObject {
     deActivated();
   }
 
+  function refreshPlayedTime() {
+    playedTime = Math.max(0, Math.floor(Date.now() / 1000) - gameStartTime);
+  }
+
   // 一秒5刷智慧
   function refreshData() {
+    refreshPlayedTime();
     drawPileNum = Lua.ev("#ClientInstance.draw_pile");
     roundCount = Lua.client.getBanner("RoundCount") || 0;
     for (const model of players) {
@@ -155,7 +164,13 @@ QtObject {
     if (state === "run" && model.dead) {
       state = "leave";
     }
+    if (model.netstate === state) return;
     model.netstate = state;
+
+    // 切换控制视角时，其他人的托管只更新头像，不影响本人的操作请求。
+    if (id !== dashboardId || Config.observing || Config.replaying) return;
+    trustTimer.stop();
+    if (state === "trust") deActivate();
   }
 
   function arrangeSeats(_, order) {
@@ -258,6 +273,14 @@ QtObject {
       if (fromModel) {
         const i = fromModel.findIndex(e => e.uniqueId === id);
         if (i !== -1) card = fromModel.splice(i, 1)[0];
+      }
+      // 弃牌堆复用的是旧牌面，移牌前的 SetCardMark 不会更新它。
+      if (card && move.fromArea === Ltk.Card.DiscardPile &&
+          move.toArea === Ltk.Card.PlayerHand && move.to === Cpp.self.id) {
+        const marks = [];
+        for (const { k, v } of Ltk.getCardData(id).mark ?? [])
+          Ltk.setMark(marks, k, v);
+        card.marks = marks;
       }
       return card || Ltk.createCardModel(id, { known: !!data[id.toString()] });
     });
@@ -428,6 +451,7 @@ QtObject {
       prompt,
       size,
       areaCapacities: capacities,
+      freeArrange: is_free ?? false,
       areaLimits: limits,
       areaNames: names,
       pattern: pattern,
@@ -616,6 +640,23 @@ QtObject {
     }
   }
 
+  // 旁观者视角：由服务端主动推送，只读展示，不参与交互/回复
+  function observerMiniGame(sender, data) {
+    const game = data.type;
+    const dat = data.data;
+    const gdata = Ltk.getMiniGame(game, Cpp.self.id, JSON.stringify(dat));
+    popupReady("ObserverMiniGame", {
+      component: { url: gdata.qml_path + ".qml" },
+      data: dat
+    }, null);
+  }
+
+  // 关闭旁观者视角的小游戏界面（仅关闭只读弹窗，不影响正常交互弹窗）
+  function closeObserverMiniGame(sender, data) {
+    const item = roomPage.popupItem;
+    if (item && item.observer) item.close();
+  }
+
   function fillAG(sender, data) {
     const ids = data[0];
 
@@ -659,10 +700,12 @@ QtObject {
     Lua.updateRequestUI("Button", "Cancel");
   }
 
-  function trust() {
+  function trust(wantTrust) {
+    if (Config.observing || Config.replaying || trustPending) return;
+    const selfPhoto = getPhoto(dashboardId);
+    if (!selfPhoto || wantTrust === (selfPhoto.netstate === "trust")) return;
+    trustTimer.start();
     Cpp.notifyServer("Trust", "");
-    trustBtn.enabled = false;
-    deActivate();
   }
 
   // 确定只会修改model属性的逻辑都搬家到这里
@@ -711,6 +754,8 @@ QtObject {
     roomPage.addCallback(Command.GameOver, gameOver);
     roomPage.addCallback(Command.CustomDialog, customDialog);
     roomPage.addCallback(Command.MiniGame, miniGame);
+    roomPage.addCallback("ObserverMiniGame", observerMiniGame);
+    roomPage.addCallback("CloseObserverMiniGame", closeObserverMiniGame);
 
     roomPage.addCallback(Command.FillAG, fillAG);
     roomPage.addCallback(Command.AskForAG, askForAG);
@@ -754,6 +799,9 @@ QtObject {
   }
 
   function initialize() {
+    // 开局时间在对局内不变
+    gameStartTime = Lua.client.gameStartTime;
+    refreshPlayedTime();
     dashboardId = Cpp.self.id;
     const luaPlayers = Lua.client.players;
     playerNum = luaPlayers.length;

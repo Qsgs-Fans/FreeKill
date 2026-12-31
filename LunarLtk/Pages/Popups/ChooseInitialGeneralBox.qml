@@ -367,92 +367,96 @@ GraphicsBox {
     }
 
     Flickable {
+      id: flp
       width: parent.width - 20
-      height: kingdomArea.realWidth > 0 ? 50 : 0
+      height: rec.width > 0 ? 50 : 0
       anchors.horizontalCenter: parent.horizontalCenter
-      contentWidth: kingdomArea.width + 6
+      contentWidth: rec.width + 6
+      contentX: (rec.width-parent.width)/2
       clip: true
 
-      Row {
-        id: kingdomArea
-        x: 3
-        y: realWidth > 0 ? 0 : -50
-        width: realWidth
-        height: 50
-        spacing: 8
+      Item {
+        id: rec
+        y: width > 0 ? 0 : -50
+        width: {
+          root.dataModel.selectedKingdom;
+          const len = kingdomButtonRepeater.model.length;
+          if (len < 1) return 0;
+          let ret = (len * 58) - (len > 1 ? 8 : 0);
+          return ret > flp.width ? ret : flp.width;
+        }
 
-        property real realWidth: 0
+        Row {
+          id: kingdomArea
+          height: 50
+          spacing: 8
+          anchors.horizontalCenter: parent.horizontalCenter
 
-        Repeater {
-          id: kingdomButtonRepeater
-          model: root.dataModel.kingdoms
-          onModelChanged: kingdomArea.adjustPosition()
+          Repeater {
+            id: kingdomButtonRepeater
+            model: root.dataModel.kingdoms
+            onModelChanged: kingdomArea.adjustPosition()
 
-          Game.BasicItem {
-            id: kingdomIcon
-            height: childrenRect.height
-            width: childrenRect.width
-            required property string modelData
-            property bool hovered
-            Rectangle {
-              width: 46; height: 46
-              radius: 23
-              color: '#2b2017'
-              border.width: parent.selected ? 4 : 2
-              border.color: parent.hovered ? "white" : (parent.selected ? '#eed43e' :'#4b3422')
-            }
-            Image {
-              id: kingdomImage
-              width: 50; height: 50
-              source: {
-                const ret = SkinBank.getGeneralCardDir(parent.modelData) + parent.modelData;
-                if (Backend.exists(ret + ".png")) return ret;
-                return ""
+            Game.BasicItem {
+              id: kingdomIcon
+              height: childrenRect.height
+              width: childrenRect.width
+              required property string modelData
+              property bool hovered
+              Rectangle {
+                width: 46; height: 46
+                radius: 23
+                color: '#2b2017'
+                border.width: parent.selected ? 4 : 2
+                border.color: parent.hovered ? "white" : (parent.selected ? '#eed43e' :'#4b3422')
               }
-            }
-            HoverHandler {
-              cursorShape: parent.selectable ? Qt.PointingHandCursor : Qt.ArrowCursor
-              onHoveredChanged: {
-                if (hovered && parent.selectable) {
-                  parent.hovered = true;
+              Image {
+                id: kingdomImage
+                width: 50; height: 50
+                source: {
+                  const ret = SkinBank.getGeneralCardDir(parent.modelData) + parent.modelData;
+                  if (Backend.exists(ret + ".png")) return ret;
+                  return ""
+                }
+              }
+              HoverHandler {
+                cursorShape: parent.selectable ? Qt.PointingHandCursor : Qt.ArrowCursor
+                onHoveredChanged: {
+                  if (hovered && parent.selectable) {
+                    parent.hovered = true;
+                  } else {
+                    parent.hovered = false;
+                  }
+                }
+              }
+              onClicked :{
+                if (!selected) {
+                  root.dataModel.selectedKingdom = "";
                 } else {
-                  parent.hovered = false;
-                }
-              }
-            }
-            onClicked :{
-              if (!selected) {
-                root.dataModel.selectedKingdom = "";
-              } else {
-                root.dataModel.selectedKingdom = modelData;
-                for (let i = 0; i < kingdomButtonRepeater.model.length; i++) {
-                  const item = kingdomButtonRepeater.itemAt(i)
-                  if (item !== this) item.selected = false;
+                  root.dataModel.selectedKingdom = modelData;
+                  for (let i = 0; i < kingdomButtonRepeater.model.length; i++) {
+                    const item = kingdomButtonRepeater.itemAt(i)
+                    if (item !== this) item.selected = false;
+                  }
                 }
               }
             }
           }
-        }
 
-        Component.onCompleted: {
-          adjustPosition()
-        }
-
-        Behavior on y {
-          NumberAnimation {
-            duration: 300
-            easing.type: Easing.OutQuad
+          Component.onCompleted: {
+            adjustPosition()
           }
-        }
 
-        function adjustPosition() {
-          realWidth = (kingdomButtonRepeater.model.length * 58) - (kingdomButtonRepeater.model.length > 1 ? 8 : 0);
-          if ((realWidth + 3) < parent.width) {
-            x = (rightArea.width - 20 - realWidth)/2
-          } else {
-            x = 3
+          Behavior on y {
+            NumberAnimation {
+              duration: 300
+              easing.type: Easing.OutQuad
+            }
           }
-          root.dataModel.selectedKingdom = ""
+
+          function adjustPosition() {
+            root.dataModel.selectedKingdom = ""
+          }
         }
       }
 

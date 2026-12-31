@@ -6,10 +6,14 @@ Tutorial 1.0 Tutorial.qml
 About 1.0 About.qml
 ModesOverview 1.0 ModesOverview.qml
 PackageManage 1.0 PackageManage.qml
+PackageHeader 1.0 PackageHeader.qml
 PackageDownload 1.0 PackageDownload.qml
 ResourcePackManage 1.0 ResourcePackManage.qml
 WaitingRoom 1.0 WaitingRoom.qml
 RoomPage 1.0 RoomPage.qml
 RoomInfoContainer 1.0 RoomInfoContainer.qml
 RoomOverlay 1.0 RoomOverlay.qml
+RoomInviteDialog 1.0 RoomInviteDialog.qml
+RoomInvitationPrompt 1.0 RoomInvitationPrompt.qml
+TitleGrantCard 1.0 TitleGrantCard.qml
 RoomMediaBg 1.0 RoomMediaBg.qml

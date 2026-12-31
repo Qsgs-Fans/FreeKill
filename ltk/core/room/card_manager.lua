@@ -137,17 +137,31 @@ function CardManager:applyMoveInfo(data, info)
 
   if fromAreaIds == nil or not table.removeOne(fromAreaIds, info.cardId) then return false end
 
-  local toAreaIds = self:getCardsByArea(data.toArea,
-    to, false, data.specialName)
+  local toAreaIds = self:getCardsByArea(data.toArea, to, false, data.specialName)
 
+  local pile
   if data.toArea == Card.DrawPile then
-    local putIndex = data.drawPilePosition or 1
-    if putIndex == -1 then
-      putIndex = #self.draw_pile + 1
-    elseif putIndex < 1 or putIndex > #self.draw_pile + 1 then
-      putIndex = 1
+    pile = self.draw_pile
+  elseif data.toArea == Card.DiscardPile then
+    pile = self.discard_pile
+  elseif table.contains({ Card.PlayerHand, Card.PlayerEquip, Card.PlayerJudge }, data.toArea) then
+    pile = room:getPlayerById(to).player_cards[data.toArea]
+  elseif data.toArea == Card.PlayerSpecial then
+    pile = room:getPlayerById(to):getPile(data.specialName)
+  end
+
+  if pile then
+    local defaultIndex = 1
+    if data.toArea ~= Card.DrawPile then
+      defaultIndex = #pile + 1
     end
 
+    local putIndex = data.drawPilePosition or defaultIndex
+    if putIndex == -1 then
+      putIndex = #pile + 1
+    elseif putIndex < 1 or putIndex > #pile + 1 then
+      putIndex = defaultIndex
+    end
     table.insert(toAreaIds, putIndex, info.cardId)
   else
     table.insert(toAreaIds, info.cardId)

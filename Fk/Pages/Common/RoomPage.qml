@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
@@ -18,133 +19,177 @@ Item {
 
   readonly property alias gameContent: gameLoader.item
   property alias gameComponent: gameLoader.sourceComponent
-
-  property real replayerSpeed
+  property bool replaySession: false
+  property bool leavingReplay: false
+  property real replayerSpeed: 1
   property int replayerElapsed
   property int replayerDuration
+  property string surrenderNegotiationId: ""
+  property bool surrenderNegotiationVisible: false
+  property bool waitingForBP: false
 
-  Rectangle {
-    anchors.fill: parent
-    color: Config.panelColor
+  function refreshSurrenderNegotiationVisibility() {
+    const self = Lua.selfPlayer;
+    waitingForBP = !!(Lua.client.gameStarted && !Config.replaying && !replaySession &&
+                      Lua.call("IsWaitingForBPSurrenderClock"));
+    surrenderNegotiationVisible = !!(!Config.observing && !Config.replaying && !replaySession &&
+      Lua.client.gameStarted && self && (!self.dead || self.rest > 0) && !self.surrendered);
   }
 
-  Item {
-    id: topPanel
-    visible: overlay.overlayOpened
-    x: overlay.sceneLeft
-    height: overlay.sceneTop
-    width: overlay.sceneWidth
-
-    Text {
-      anchors.verticalCenter: parent.verticalCenter
-      width: parent.width
-      elide: Text.ElideRight
-      textFormat: Text.PlainText
-      color: Config.inkColor
-      readonly property string roomNumber: ("serverRoomId" in (root.gameContent ?? {})) && root.gameContent.isOwner
-                                           ? root.gameContent.serverRoomId : ""
-      text: roomNumber ? Config.headerName.replace(/\[\d+\]$/, "") + "  #" + roomNumber
-                       : (Config.headerName || Lua.tr("Click The Game Scene to back"))
-      font.pixelSize: 16
+  function onNegotiationPlayerStateChanged(_, data) {
+    const [playerId, propertyName] = data;
+    if (playerId === Cpp.self.id && ["dead", "rest", "surrendered"].includes(propertyName)) {
+      refreshSurrenderNegotiationVisibility();
     }
   }
 
-  Item {
-    id: bottomPanel
+  Rectangle {
+    id: menuBackdrop
+    anchors.fill: parent
+    color: Config.panelColor
+    visible: overlay.menuProgress > 0
+  }
+
+  Row {
+    id: roomHeader
     visible: overlay.overlayOpened
-    x: overlay.sceneLeft
-    height: overlay.sceneTop
-    width: overlay.sceneWidth
-    anchors.bottom: parent.bottom
+    x: overlay.sceneLeft + 4
+    y: Math.round((overlay.sceneTop - height) / 2)
+    z: 3
+    spacing: 12
+    readonly property string number: root.gameContent?.objectName === "WaitingRoom" && root.gameContent.isOwner
+                                     ? root.gameContent.currentRoomId : ""
 
-    Rectangle {
-      id: replayControls
-      visible: Config.replaying
-      anchors.centerIn: bottomPanel
-      width: childrenRect.width + 8
-      height: childrenRect.height + 8
+    W.UiIcon {
+      anchors.verticalCenter: parent.verticalCenter
+      name: "home"
+      size: 21
+      iconColor: Config.primaryColor
+    }
 
-      // color: Config.glassColor
-      // radius: 4
-      color: 'transparent'
+    Text {
+      height: 32
+      width: Math.min(implicitWidth, overlay.sceneWidth - 41 - (numberBadge.visible ? numberBadge.width + 12 : 0))
+      text: Config.headerName ? Config.headerName.replace(/\[\d+\]$/, "") : Lua.tr("Room Info")
+      textFormat: Text.PlainText
+      verticalAlignment: Text.AlignVCenter
+      color: Config.surfaceTextColor
+      font.family: Config.fontBody
+      font.pixelSize: 18
+      font.weight: Font.DemiBold
+      elide: Text.ElideRight
+    }
 
-      RowLayout {
-        x: 4; y: 4
+    AbstractButton {
+      id: numberBadge
+      visible: roomHeader.number !== ""
+      anchors.verticalCenter: parent.verticalCenter
+      height: 32
+      width: badgeLabel.implicitWidth + 10
+      hoverEnabled: true
+      text: "#" + roomHeader.number
+      onClicked: root.gameContent?.copyRoomId()
+      background: Rectangle {
+        anchors.centerIn: parent
+        width: parent.width
+        height: 26
+        radius: 8
+        color: numberBadge.down || numberBadge.hovered ? Config.accentLineColor : Config.primaryContainerColor
+      }
+      contentItem: Row {
+        id: badgeLabel
+        leftPadding: 10
+        spacing: 7
         Text {
-          color: Config.inkColor
-          font.pixelSize: 20
+          anchors.verticalCenter: parent.verticalCenter
+          text: numberBadge.text
+          font.family: Config.fontMono
+          font.pixelSize: 14
           font.bold: true
-          text: {
-            function addZero(temp) {
-              if (temp < 10) return "0" + temp;
-              else return temp;
-            }
-            const elapsedMin = Math.floor(replayerElapsed / 60);
-            const elapsedSec = addZero(replayerElapsed % 60);
-            const totalMin = Math.floor(replayerDuration / 60);
-            const totalSec = addZero(replayerDuration % 60);
-
-            return elapsedMin.toString() + ":" + elapsedSec + "/" + totalMin
-            + ":" + totalSec;
-          }
+          color: Config.primaryContainerTextColor
         }
-
-        Switch {
-          text: Lua.tr("Show All Cards")
-          checked: Config.replayingShowCards
-          onCheckedChanged: Config.replayingShowCards = checked;
-        }
-
-        Switch {
-          text: Lua.tr("Speed Resume")
-          checked: false
-          onCheckedChanged: Backend.controlReplayer("uniform");
-        }
-
-        W.ButtonContent {
-          plainButton: false
-          Layout.preferredWidth: 40
-          // text: Lua.tr("Speed Down")
-          icon.source: Cpp.path + "/image/symbolic/actions/media-seek-backward-symbolic.svg"
-          onClicked: Backend.controlReplayer("slowdown");
-        }
-
-        Text {
-          color: Config.inkColor
-          font.pixelSize: 20
-          font.bold: true
-          text: "x" + replayerSpeed;
-        }
-
-        W.ButtonContent {
-          plainButton: false
-          Layout.preferredWidth: 40
-          // text: Lua.tr("Speed Up")
-          icon.source: Cpp.path + "/image/symbolic/actions/media-seek-forward-symbolic.svg"
-          onClicked: Backend.controlReplayer("speedup");
-        }
-
-        W.ButtonContent {
-          plainButton: false
-          property bool running: true
-          Layout.preferredWidth: 40
-          // text: Lua.tr(running ? "Pause" : "Resume")
-          icon.source: running ?
-            Cpp.path + "/image/symbolic/actions/media-playback-pause-symbolic.svg" :
-            Cpp.path + "/image/symbolic/actions/media-playback-start-symbolic.svg"
-          onClicked: {
-            running = !running;
-            Backend.controlReplayer("toggle");
-          }
+        W.UiIcon {
+          anchors.verticalCenter: parent.verticalCenter
+          name: "copy"
+          size: 14
+          iconColor: Config.primaryColor
         }
       }
     }
   }
 
+  component RoomMenuButton: AbstractButton {
+    id: rmBtn
+    property string iconName
+    property bool danger: false
+    property bool shortcut: false
+    readonly property bool centered: danger || shortcut
+    readonly property color tint: !enabled ? Config.surfaceFaintTextColor
+                                : danger ? Config.errorColor : Config.primaryColor
+    hoverEnabled: true
+    padding: 0
+    Layout.fillWidth: true
+    Layout.fillHeight: true
+    Layout.preferredHeight: 44
+    Layout.preferredWidth: 1
+
+    contentItem: RowLayout {
+      spacing: 9
+      Item {
+        Layout.fillWidth: rmBtn.centered
+        Layout.preferredWidth: rmBtn.centered ? 0 : 1
+      }
+      W.UiIcon {
+        name: rmBtn.iconName
+        size: 18
+        iconColor: rmBtn.tint
+      }
+      Text {
+        Layout.fillWidth: !rmBtn.centered
+        Layout.minimumWidth: 0
+        text: rmBtn.text
+        color: !rmBtn.enabled || rmBtn.danger || rmBtn.hovered
+               ? rmBtn.tint : Config.surfaceTextColor
+        font.family: Config.fontBody
+        font.pixelSize: Config.uiFontSize(Config.touchUi ? 16 : 14)
+        font.weight: rmBtn.danger ? Font.DemiBold : Font.Medium
+        elide: Text.ElideRight
+      }
+      W.UiIcon {
+        visible: !rmBtn.centered && rmBtn.enabled
+        name: "chevRight"
+        size: 14
+        iconColor: Config.surfaceFaintTextColor
+      }
+      Item {
+        Layout.fillWidth: rmBtn.centered
+        Layout.preferredWidth: 0
+      }
+    }
+    background: Rectangle {
+      radius: 9
+      color: rmBtn.danger ? Qt.alpha(Config.errorColor, rmBtn.down ? 0.2 : rmBtn.hovered ? 0.13 : 0.075)
+           : rmBtn.down ? Config.primaryContainerColor
+           : rmBtn.hovered && rmBtn.enabled ? Config.accentSoftColor : "transparent"
+      Behavior on color { ColorAnimation { duration: 130 } }
+    }
+  }
+
+  component MenuDivider: Rectangle {
+    Layout.fillWidth: true
+    Layout.preferredHeight: 1
+    Layout.leftMargin: 8
+    Layout.rightMargin: 8
+    Layout.topMargin: 5
+    Layout.bottomMargin: 5
+    color: Config.outlineVariantColor
+  }
+
   Rectangle {
+    id: menuRail
     visible: overlay.overlayOpened
     anchors.right: parent.right
-    anchors.rightMargin: 16
+    anchors.rightMargin: overlay.inset
     anchors.top: parent.top
     anchors.bottom: parent.bottom
     anchors.topMargin: 10
@@ -152,7 +197,7 @@ Item {
     width: overlay.railWidth
     radius: 14
     color: Config.surfaceColor
-    border.color: Config.lineColor
+    border.color: Config.outlineVariantColor
     z: 3
 
     ColumnLayout {
@@ -160,134 +205,290 @@ Item {
       anchors.margins: 12
       spacing: 4
 
-      W.ButtonContent {
-        plainButton: false
-        text: Config.replaying ? Lua.tr("Back") : Lua.tr("Back To Room")
-        backgroundColor: Config.selectedColor
-        Layout.fillWidth: true
-        Layout.fillHeight: true
-        onClicked: overlay.closeOverlay()
+      RoomMenuButton {
+        id: quitButton
+        iconName: "exit"
+        danger: true
+        text: root.replaySession ? Lua.tr("Quit") : Lua.tr("Leave Room")
+        onClicked: root.tryQuitRoom()
       }
 
-      W.ButtonContent {
+      MenuDivider {}
+
+      RoomMenuButton {
         id: infoButton
-        plainButton: false
+        iconName: "info"
         text: Lua.tr("Room Info")
-        icon.source: Cpp.path + "/image/symbolic/mimetypes/x-office-document-symbolic.svg"
-        font.bold: true
-        Layout.fillWidth: true
-        Layout.fillHeight: true
-        onClicked: {
-          roomInfoDialog.open();
-        }
+        onClicked: roomInfoDialog.open()
       }
 
-      W.ButtonContent {
+      RoomMenuButton {
         id: volumeButton
-        plainButton: false
+        iconName: "settings"
         text: Lua.tr("Settings")
-        icon.source: Cpp.path + "/image/symbolic/categories/applications-system-symbolic.svg"
-        font.bold: true
-        Layout.fillWidth: true
-        Layout.fillHeight: true
-        onClicked: {
-          settingsDialog.open();
-        }
+        onClicked: settingsDialog.open()
       }
 
-      W.ButtonContent {
+      RoomMenuButton {
         id: surrenderButton
-        plainButton: false
-        enabled: overlay.overlayOpened && !Config.observing && !Config.replaying && Lua.client.gameStarted
+        iconName: "flag"
+        enabled: overlay.overlayOpened && !root.replaySession && !Config.observing && !Config.replaying
+                 && !root.waitingForBP && root.gameContent?.objectName !== "WaitingRoom" && Lua.client.gameStarted
         text: Lua.tr("Surrender")
-        icon.source: Cpp.path + "/image/misc/surrender"
-        font.bold: true
-        Layout.fillWidth: true
-        Layout.fillHeight: true
         onClicked: {
-          if (!Lua.client.gameStarted) {
-            return;
-          }
+          if (!Lua.client.gameStarted) return;
           const self = Lua.selfPlayer;
-          if (self.dead && self.rest <= 0) {
-            return;
-          }
+          if (self.dead && self.rest <= 0) return;
           const surrenderCheck = Lua.checkSurrenderAvailable();
           if (!surrenderCheck.length) {
-            surrenderDialog.informativeText =
-            Lua.tr('Surrender is disabled in this mode');
+            surrenderDialog.informativeText = Lua.tr('Surrender is disabled in this mode');
           } else {
             surrenderDialog.informativeText = surrenderCheck
-            .map(str => `${Lua.tr(str.text)}（${str.passed ? '✓' : '✗'}）`)
-            .join('<br>');
+              .map(str => `${Lua.tr(str.text)}（${str.passed ? '✓' : '✗'}）`)
+              .join('<br>');
           }
           surrenderDialog.open();
         }
       }
 
-      Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Config.lineColor }
+      RoomMenuButton {
+        id: surrenderNegotiationButton
+        visible: root.surrenderNegotiationVisible
+        iconName: "flag"
+        enabled: !root.waitingForBP && !Config.observing && !Config.replaying
+        text: Lua.tr("Surrender Negotiation")
+        onClicked: {
+          if (!Lua.client.gameStarted) return;
+          const self = Lua.selfPlayer;
+          if (self.dead && self.rest <= 0) return;
+          const surrenderCheck = Lua.checkSurrenderNegotiationAvailable();
+          if (!surrenderCheck.length) {
+            surrenderNegotiationDialog.informativeText =
+              Lua.tr('Surrender Negotiation is disabled in this mode');
+          } else {
+            surrenderNegotiationDialog.informativeText = surrenderCheck
+              .map(str => `${Lua.tr(str.text)}（${str.passed ? '✓' : '✗'}）`)
+              .join('<br>');
+          }
+          surrenderNegotiationDialog.open();
+        }
+      }
 
-      W.ButtonContent {
+      MenuDivider {}
+
+      RoomMenuButton {
         id: generalButton
-        plainButton: false
+        iconName: "users"
         text: Lua.tr("Generals Overview")
-        icon.source: "http://175.178.66.93/symbolic/lunarltk/jiang.png"
-        font.bold: true
-        Layout.fillWidth: true
-        Layout.fillHeight: true
         onClicked: {
           overviewLoader.overviewSource = "LunarLtk.Pages";
           overviewLoader.overviewType = "Generals";
           overviewDialog.open();
-          overviewLoader.item.loadPackages();
         }
       }
 
-      W.ButtonContent {
+      RoomMenuButton {
         id: cardslButton
-        plainButton: false
+        iconName: "cards"
         text: Lua.tr("Cards Overview")
-        icon.source: "http://175.178.66.93/symbolic/lunarltk/cards.svg"
-        font.bold: true
-        Layout.fillWidth: true
-        Layout.fillHeight: true
         onClicked: {
           overviewLoader.overviewSource = "LunarLtk.Pages";
           overviewLoader.overviewType = "Cards";
           overviewDialog.open();
-          overviewLoader.item.loadPackages();
         }
       }
 
-      W.ButtonContent {
+      RoomMenuButton {
         id: modesButton
-        plainButton: false
+        iconName: "book"
         text: Lua.tr("Modes Overview")
-        icon.source: Cpp.path + "/image/symbolic/categories/applications-games-symbolic.svg"
-        font.bold: true
-        Layout.fillWidth: true
-        Layout.fillHeight: true
         onClicked: {
           overviewLoader.overviewSource = "Fk.Pages.Common";
           overviewLoader.overviewType = "Modes";
           overviewDialog.open();
         }
       }
+    }
+  }
 
-      Item { Layout.fillHeight: true }
+  Rectangle {
+    id: bottomRail
+    visible: overlay.overlayOpened && !root.replaySession
+    x: overlay.sceneLeft
+    width: overlay.sceneWidth
+    anchors.bottom: parent.bottom
+    anchors.bottomMargin: 10
+    height: Math.min(54, overlay.sceneTop - 18)
+    radius: 14
+    color: Config.surfaceColor
+    border.color: Config.outlineVariantColor
+    z: 3
 
-      Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Config.lineColor }
+    RowLayout {
+      anchors.fill: parent
+      anchors.margins: 4
+      spacing: 4
 
-      W.ButtonContent {
-        id: quitButton
-        plainButton: false
-        text: Lua.tr("Quit")
-        icon.source: Cpp.path + "/image/symbolic/actions/application-exit-rtl-symbolic.svg"
-        font.bold: true
-        Layout.fillWidth: true
-        Layout.fillHeight: true
+      RoomMenuButton {
+        id: skinShortcut
+        shortcut: true
+        iconName: "image"
+        text: Lua.tr("Skin Gallery")
         onClicked: {
-          root.tryQuitRoom();
+          galleryDialog.fullScreen = true;
+          galleryDialog.galleryComponent = Qt.createComponent("LunarLtk.Pages", "SkinGallery");
+          galleryDialog.open();
+        }
+      }
+
+      Rectangle { Layout.preferredWidth: 1; Layout.preferredHeight: 18; color: Config.outlineVariantColor }
+
+      RoomMenuButton {
+        id: titleShortcut
+        shortcut: true
+        iconName: "crown"
+        text: Lua.tr("称号图鉴")
+        onClicked: {
+          galleryDialog.fullScreen = true;
+          galleryDialog.galleryComponent = Qt.createComponent("Fk.Pages.Lobby", "TitleGalleryPage");
+          galleryDialog.open();
+        }
+      }
+
+      Rectangle { visible: achievementShortcut.visible; Layout.preferredWidth: 1; Layout.preferredHeight: 18; color: Config.outlineVariantColor }
+
+      RoomMenuButton {
+        id: achievementShortcut
+        shortcut: true
+        visible: Backend.exists(Cpp.path + "/packages/player_achievements/qml/AchievementView.qml")
+                 && Lua.ev("Fk.packages and Fk.packages.player_achievements ~= nil") === true
+        iconName: "trophy"
+        text: Lua.tr("player_achievements_page")
+        onClicked: {
+          galleryDialog.fullScreen = false;
+          galleryDialog.galleryComponent = roomAchievements;
+          galleryDialog.open();
+        }
+      }
+    }
+  }
+
+  // Replay Controls Bar (visible when replaySession && overlayOpened)
+  Rectangle {
+    id: replayControls
+    visible: root.replaySession && overlay.overlayOpened
+    x: overlay.sceneLeft + (overlay.sceneWidth - width) / 2
+    anchors.bottom: parent.bottom
+    anchors.bottomMargin: (overlay.sceneTop - height) / 2
+    z: 5
+    height: 42
+    width: replayRow.implicitWidth + 36
+    radius: 21
+    color: Config.surfaceColor
+    border.width: 1
+    border.color: Config.outlineVariantColor
+
+    RowLayout {
+      id: replayRow
+      anchors.centerIn: parent
+      spacing: 16
+
+      Text {
+        color: Config.surfaceTextColor
+        font.family: Config.fontMono
+        font.pixelSize: 14
+        font.weight: Font.DemiBold
+        text: {
+          function pad(n) { return n < 10 ? ("0" + n) : String(n); }
+          const elapsedMin = Math.floor(root.replayerElapsed / 60);
+          const elapsedSec = pad(root.replayerElapsed % 60);
+          const totalMin = Math.floor(root.replayerDuration / 60);
+          const totalSec = pad(root.replayerDuration % 60);
+          return elapsedMin + ":" + elapsedSec + " / " + totalMin + ":" + totalSec;
+        }
+      }
+
+      Rectangle {
+        Layout.preferredWidth: 1
+        Layout.preferredHeight: 16
+        color: Config.outlineVariantColor
+      }
+
+      RowLayout {
+        spacing: 18
+
+        W.MSwitch {
+          text: Lua.tr("Show All Cards")
+          checked: Config.replayingShowCards
+          onToggled: Config.replayingShowCards = checked
+        }
+
+        W.MSwitch {
+          text: Lua.tr("Speed Resume")
+          checked: false
+          onToggled: Backend.controlReplayer("uniform")
+        }
+      }
+
+      Rectangle {
+        Layout.preferredWidth: 1
+        Layout.preferredHeight: 16
+        color: Config.outlineVariantColor
+      }
+
+      RowLayout {
+        spacing: 8
+
+        W.MButton {
+          size: "xs"
+          iconName: "chevLeft"
+          onClicked: Backend.controlReplayer("slowdown")
+        }
+
+        Text {
+          Layout.minimumWidth: 32
+          horizontalAlignment: Text.AlignHCenter
+          color: Config.primaryColor
+          font.family: Config.fontMono
+          font.pixelSize: 13
+          font.weight: Font.Bold
+          text: "x" + root.replayerSpeed
+        }
+
+        W.MButton {
+          size: "xs"
+          iconName: "chevRight"
+          onClicked: Backend.controlReplayer("speedup")
+        }
+      }
+
+      Rectangle {
+        Layout.preferredWidth: 1
+        Layout.preferredHeight: 16
+        color: Config.outlineVariantColor
+      }
+
+      RowLayout {
+        spacing: 10
+
+        W.MButton {
+          id: pauseButton
+          property bool running: true
+          size: "xs"
+          variant: "tonal"
+          iconName: running ? "pause" : "play"
+          onClicked: {
+            running = !running;
+            Backend.controlReplayer("toggle");
+          }
+        }
+
+        W.MButton {
+          size: "xs"
+          variant: "danger"
+          iconName: "exit"
+          text: Lua.tr("Quit")
+          onClicked: root.tryQuitRoom()
         }
       }
     }
@@ -299,14 +500,10 @@ Item {
     informativeText: Lua.tr("Are you sure to quit?")
     buttons: MessageDialog.Ok | MessageDialog.Cancel
     onButtonClicked: function (button) {
-      switch (button) {
-        case MessageDialog.Ok: {
-          Cpp.notifyServer("QuitRoom", "[]");
-          break;
-        }
-        case MessageDialog.Cancel: {
-          quitDialog.close();
-        }
+      if (button === MessageDialog.Ok) {
+        Cpp.notifyServer("QuitRoom", "[]");
+      } else {
+        quitDialog.close();
       }
     }
   }
@@ -316,76 +513,110 @@ Item {
     title: Lua.tr("Surrender")
     informativeText: ''
     buttons: MessageDialog.Ok | MessageDialog.Cancel
-    onButtonClicked: function (button, role) {
-      switch (button) {
-        case MessageDialog.Ok: {
-          const surrenderCheck = Lua.checkSurrenderAvailable();
-          if (surrenderCheck.length &&
-          !surrenderCheck.find(check => !check.passed)) {
-
-            Cpp.notifyServer("PushRequest", [
-              "surrender", true
-            ].join(","));
-          }
-          surrenderDialog.close();
-          break;
-        }
-        case MessageDialog.Cancel: {
-          surrenderDialog.close();
+    onButtonClicked: function (button) {
+      if (button === MessageDialog.Ok) {
+        const surrenderCheck = Lua.checkSurrenderAvailable();
+        if (surrenderCheck.length && !surrenderCheck.find(check => !check.passed)) {
+          Cpp.notifyServer("PushRequest", ["surrender", true].join(","));
         }
       }
+      surrenderDialog.close();
     }
   }
 
+  MessageDialog {
+    id: surrenderNegotiationDialog
+    title: Lua.tr("Surrender Negotiation")
+    informativeText: ''
+    buttons: MessageDialog.Ok | MessageDialog.Cancel
+    onButtonClicked: function (button) {
+      if (button === MessageDialog.Ok) {
+        const surrenderCheck = Lua.checkSurrenderNegotiationAvailable();
+        if (surrenderCheck.length && !surrenderCheck.find(check => !check.passed)) {
+          Cpp.notifyServer("PushRequest", ["surrender_negotiation", true].join(","));
+        }
+      }
+      surrenderNegotiationDialog.close();
+    }
+  }
+
+  MessageDialog {
+    id: surrenderNegotiationRequestDialog
+    title: Lua.tr("Surrender Negotiation")
+    informativeText: ""
+    buttons: MessageDialog.Ok | MessageDialog.Cancel
+    onButtonClicked: function (button) {
+      const accepted = button === MessageDialog.Ok;
+      if (root.surrenderNegotiationId !== "") {
+        Cpp.notifyServer("PushRequest", [
+          "reply_surrender_negotiation",
+          root.surrenderNegotiationId,
+          accepted
+        ].join(","));
+      }
+      root.surrenderNegotiationId = "";
+      surrenderNegotiationRequestDialog.close();
+    }
+  }
+
+  // Room Info Modal
   W.PopupLoader {
     id: roomInfoDialog
-    width: Math.min(Config.winWidth * 0.72, 980 * Config.winScale)
-    height: Math.min(Config.winHeight * 0.72, 720 * Config.winScale)
+    width: Math.min(Config.winWidth * 0.925, 1025 * Config.winScale)
+    height: Math.min(Config.winHeight * 0.96, 550 * Config.winScale)
     anchors.centerIn: parent
-    background: Rectangle {
-      color: Config.glassColor
-      radius: 5
-      border.color: Config.lineColor
-      border.width: 1
-    }
+    onOpened: item?.refreshRoomInfo()
 
-    sourceComponent: Item {
+    sourceComponent: ColumnLayout {
       id: roomInfoPage
+      spacing: 0
 
-      Text {
-        id: roomInfoTitle
-        color: Config.inkColor
-        width: parent.width
-        height: 30
-        y: 10
-        text: Lua.tr("Room Info")
-        font.bold: true
-        font.pixelSize: 20
-        horizontalAlignment: Text.AlignHCenter
+      function refreshRoomInfo() {
+        infoContainer.setDataList();
+      }
+
+      RowLayout {
+        Layout.fillWidth: true
+        Layout.preferredHeight: 48
+        Layout.leftMargin: 18
+        Layout.rightMargin: 14
+
+        Text {
+          text: Lua.tr("Room Info")
+          color: Config.surfaceTextColor
+          font.family: Config.fontBody
+          font.pixelSize: 16
+          font.weight: Font.Bold
+        }
+        Item { Layout.fillWidth: true }
+        W.MIconButton {
+          small: true
+          iconName: "close"
+          onClicked: roomInfoDialog.close()
+        }
       }
 
       Rectangle {
-        height: 2
-        color: Config.lineColor
-        width: parent.width - 4
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: roomInfoTitle.bottom
+        Layout.fillWidth: true
+        height: 1
+        color: Config.outlineVariantColor
       }
 
       RoomInfoContainer {
         id: infoContainer
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: roomInfoTitle.bottom
-        anchors.topMargin: 10
-        anchors.bottom: parent.bottom
-        width: parent.width - 30
+        contentScale: 2
+        Layout.fillWidth: true
+        Layout.fillHeight: true
         scrollBarParent: roomInfoPage
-        switchBackgroundColor: Config.glassColor
-        // switchBorderColor: Config.lineColor
 
         onGeneralPoolRequested: {
           overviewLoader.overviewSource = "LunarLtk.Pages";
           overviewLoader.overviewType = "GeneralPool";
+          overviewDialog.open();
+        }
+        onCardPoolRequested: {
+          overviewLoader.overviewSource = "LunarLtk.Pages";
+          overviewLoader.overviewType = "CardPool";
           overviewDialog.open();
         }
       }
@@ -394,66 +625,74 @@ Item {
 
   W.PopupLoader {
     id: overviewDialog
-    width: Config.winWidth * 0.8
-    height: Config.winHeight * 0.9
+    width: Config.winWidth * 0.90
+    height: Config.winHeight * 0.92
     anchors.centerIn: parent
-    background: Rectangle {
-      color: Config.glassColor
-      radius: 5
-      border.color: Config.lineColor
-      border.width: 1
-    }
     Loader {
       id: overviewLoader
       property string overviewSource: "LunarLtk.Pages"
       property string overviewType: "GeneralPool"
+      active: overviewDialog.visible
       anchors.centerIn: parent
       width: parent.width / Config.winScale
       height: parent.height / Config.winScale
       scale: Config.winScale
-      sourceComponent: Qt.createComponent(overviewSource, overviewType + "Overview")
+      sourceComponent: active ? Qt.createComponent(overviewSource, overviewType + "Overview") : null
+    }
+  }
+
+  Component {
+    id: roomAchievements
+    Loader {
+      signal finish()
+      // 房间内嵌视图只关闭弹窗，独立页面的返回操作会退出房间页。
+      source: Cpp.path + "/packages/player_achievements/qml/AchievementView.qml"
+      onLoaded: {
+        item.backRequested.connect(finish);
+        item.entries = Lua.ev("Fk.packages.player_achievements.achievements:snapshot()") || [];
+      }
     }
   }
 
   W.PopupLoader {
+    id: galleryDialog
+    property bool fullScreen: false
+    closePolicy: fullScreen ? Popup.CloseOnEscape : (Popup.CloseOnEscape | Popup.CloseOnPressOutside)
+    width: fullScreen ? Config.winWidth : Config.winWidth * 0.90
+    height: fullScreen ? Config.winHeight : Config.winHeight * 0.92
+    anchors.centerIn: parent
+    property var galleryComponent: null
+    sourceComponent: visible ? galleryComponent : null
+
+    background: Rectangle {
+      color: Config.surfaceColor
+      radius: galleryDialog.fullScreen ? 0 : 16
+      border.width: galleryDialog.fullScreen ? 0 : 1
+      border.color: Config.outlineVariantColor
+      MouseArea {
+        anchors.fill: parent
+        acceptedButtons: Qt.AllButtons
+        hoverEnabled: true
+        onWheel: wheel => wheel.accepted = true
+      }
+    }
+  }
+
+  // Centered 900x444 Settings Dialog (in-room mode)
+  W.PopupLoader {
     id: settingsDialog
     padding: 0
-    width: Config.winWidth * 0.8
-    height: Config.winHeight * 0.9
+    width: Math.min(Config.winWidth * 0.96, 900 * Config.winScale)
+    height: Math.min(Config.winHeight * 0.94, 444 * Config.winScale)
     anchors.centerIn: parent
-    background: Rectangle {
-      color: Config.glassColor
-      radius: 5
-      border.color: Config.lineColor
-      border.width: 1
-    }
-
-    sourceComponent: RowLayout {
-      W.SideBarSwitcher {
-        id: settingBar
-        Layout.preferredWidth: 200
-        Layout.fillHeight: true
-        model: ListModel {
-          ListElement { name: "Audio Settings" }
-          ListElement { name: "Control Settings" }
-        }
-      }
-
-      SwipeView {
-        Layout.fillWidth: true
-        Layout.fillHeight: true
-        interactive: false
-        orientation: Qt.Vertical
-        currentIndex: settingBar.currentIndex
-        clip: true
-        L.AudioSetting {}
-        L.ControlSetting {}
-      }
+    sourceComponent: L.EditProfile {
+      inRoom: true
     }
   }
 
   Loader {
     id: gameLoader
+    objectName: "roomGameLoader"
     readonly property bool inBoardGame: item !== null && item.objectName !== "WaitingRoom"
     Material.theme: inBoardGame ? Material.Light : (Config.darkMode ? Material.Dark : Material.Light)
     Material.accent: inBoardGame ? Material.Pink : Config.accentColor
@@ -462,6 +701,7 @@ Item {
     Material.foreground: inBoardGame ? "#dd000000" : Config.inkColor
     width: parent.width
     height: parent.height
+    onItemChanged: if (inviteDialog) inviteDialog.close()
     clip: true
 
     scale: 1 - (1 - overlay.gameScale) * overlay.menuProgress
@@ -475,53 +715,116 @@ Item {
     }
   }
 
+  // 用背景色覆盖画面四角，避免为对局创建全屏离屏纹理。
+  Rectangle {
+    visible: overlay.overlayOpened
+    anchors.centerIn: gameLoader
+    width: gameLoader.width * gameLoader.scale + 16
+    height: gameLoader.height * gameLoader.scale + 16
+    color: "transparent"
+    radius: 22
+    border.width: 8
+    border.color: Config.panelColor
+  }
+
   RoomOverlay {
     id: overlay
     anchors.fill: parent
     gameContent: gameLoader
+    onOverlayOpenedChanged: if (overlayOpened) root.refreshSurrenderNegotiationVisibility()
   }
 
-  W.PopupLoader {
+  RoomInviteDialog { id: inviteDialog }
+
+  Connections {
+    target: gameLoader.item
+    ignoreUnknownSignals: true
+    function onInvitePlayersRequested() { if (RoomInvites.canInvite) inviteDialog.open(); }
+  }
+
+  // Left Room Log / Chat / PlayerList Panel
+  Drawer {
     id: roomDrawer
-    width: Config.winWidth * 0.4
-    height: Config.winHeight * 0.95
-    x: Config.winHeight * 0.025
-    y: Config.winHeight * 0.025
-
-    property int rememberedIdx: 0
-
-    background: Rectangle {
-      radius: 12 * Config.winScale
-      color: "#FAFAFB"
-      opacity: 0.9
+    parent: Overlay.overlay
+    edge: Qt.LeftEdge
+    dragMargin: 0
+    modal: true
+    focus: true
+    padding: 0
+    leftPadding: 0
+    rightPadding: 0
+    topPadding: 0
+    bottomPadding: 0
+    width: parent ? Math.min(parent.width, Math.max(386 * Config.winScale,
+        parent.width * (Config.touchUi ? 0.39 : 0.36))) : 432
+    height: parent ? parent.height : 540
+    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+    Overlay.modal: Rectangle { color: Config.scrimColor }
+    enter: Transition {
+      NumberAnimation { property: "position"; duration: 220; easing.type: Easing.OutCubic }
+    }
+    exit: Transition {
+      NumberAnimation { property: "position"; duration: 180; easing.type: Easing.InCubic }
     }
 
-    ColumnLayout {
-      // anchors.fill: parent
-      width: parent.width / Config.winScale
-      height: parent.height / Config.winScale
-      scale: Config.winScale
-      transformOrigin: Item.TopLeft
+    property int rememberedIdx: 1
+    property int loglessRememberedIdx: 0
+    property bool loglessMode: false
 
-      W.ViewSwitcher {
-        id: drawerBar
-        Layout.alignment: Qt.AlignHCenter
-        model: [
-          Lua.tr("Log"),
-          Lua.tr("Chat"),
-          Lua.tr("PlayerList"),
-        ]
+    background: Rectangle { color: Config.surfaceColor }
+
+    clip: true
+    ColumnLayout {
+      width: parent.width / scale
+      height: parent.height / scale
+      scale: Config.winScale || 1
+      transformOrigin: Item.TopLeft
+      spacing: 0
+
+      RowLayout {
+        Layout.fillWidth: true
+        Layout.preferredHeight: Config.touchUi ? 60 : 48
+        Layout.leftMargin: 12
+        Layout.rightMargin: 10
+        spacing: 8
+
+        W.ViewSwitcher {
+          id: drawerBar
+          Layout.alignment: Qt.AlignVCenter
+          model: roomDrawer.loglessMode ? [
+            Lua.tr("Chat"),
+            Lua.tr("PlayerList"),
+          ] : [
+            Lua.tr("Log"),
+            Lua.tr("Chat"),
+            Lua.tr("PlayerList"),
+          ]
+        }
+
+        Item { Layout.fillWidth: true }
+
+        W.MIconButton {
+          small: true
+          iconName: "close"
+          onClicked: roomDrawer.close()
+        }
+      }
+
+      Rectangle {
+        Layout.fillWidth: true
+        height: 1
+        color: Config.outlineVariantColor
       }
 
       SwipeView {
         Layout.fillWidth: true
         Layout.fillHeight: true
         interactive: false
-        currentIndex: drawerBar.currentIndex
+        currentIndex: roomDrawer.loglessMode ? drawerBar.currentIndex + 1 : drawerBar.currentIndex
         clip: true
 
         Item {
-          LogEdit {
+          RoomGameLogEdit {
             id: log
             anchors.fill: parent
           }
@@ -536,76 +839,112 @@ Item {
 
         ListView {
           id: playerList
-
           clip: true
-          ScrollBar.vertical: ScrollBar {}
-          model: ListModel {
-            id: playerListModel
-          }
+          topMargin: 8
+          bottomMargin: 8
+          spacing: 4
+          ScrollBar.vertical: W.CommonScrollBar {}
+          model: ListModel { id: playerListModel }
 
-          delegate: ItemDelegate {
-            width: playerList.width
-            height: 30
-            text: {
-              let ret = screenName;
-              if (Config.hideScreenName) {
-                ret = seat !== -1 ? Lua.tr("seat#" + seat.toString()) : Lua.tr("Player") + (index + 1).toString();
-              }  // 如果有座位号，显示几号位；否则用序号
-              if (observing) {
-                ret = '*' + Lua.tr('Observe') + '* ' + ret;
-              }
-              if (netState == 2) {
-                ret = '<font color="blue">*' + Lua.tr('Trust') + '*</font> ' + ret;
-              } else if (netState == 3) {
-                ret = '<font color="red">*' + Lua.tr('Run Away') + '*</font> ' + ret;
-              } else if (netState == 5) {
-                ret = '<font color="blue">*' + Lua.tr('Robot') + '*</font> ' + ret;
-              } else if (netState == 6) {
-                ret = '<font color="gray">*' + Lua.tr('Offline') + '*</font> ' + ret;
-              }
-              return ret;
-            }
+          delegate: Rectangle {
+            id: playerRow
+            readonly property bool canGift: observing && pid > 0 && !Config.observing &&
+                !Config.replaying && !root.replaySession && pid !== Cpp.self.id
+            readonly property int lineHeight: Config.touchUi ? Config.touchHeight + 8 : 38
+            width: playerList.width - 20
+            x: 10
+            height: lineHeight * (canGift ? 2 : 1)
+            radius: 8
+            color: Config.surface2Color
+            border.width: 1
+            border.color: Config.outlineVariantColor
 
-            W.ButtonContent {
-              id: viewButton
-              text: Lua.tr("Observe")
-              visible: Config.observing && !observing
-              enabled: screenName != Self.screenName
-              font.pixelSize: 16
-              anchors.top: parent.top
-              anchors.topMargin: 3
-              anchors.right: blockButton.left
-              anchors.rightMargin: 5
-              width: 80
-              height: parent.height - 6
-              onClicked: {
-                Lua.client.changeSelf(pid);
-              }
-            }
-            W.ButtonContent {
-              id: blockButton
-              text: {
-                const blocked = !Config.blockedUsers.includes(screenName);
-                return blocked ? Lua.tr("Block Chatter") : Lua.tr("Unblock Chatter");
-              }
-              visible: !Config.replaying
-              enabled: pid > 0 && pid != Self.id
-              font.pixelSize: 16
-              anchors.top: parent.top
-              anchors.topMargin: 3
+            RowLayout {
+              anchors.left: parent.left
               anchors.right: parent.right
-              anchors.rightMargin: 2
-              width: 80
-              height: parent.height - 6
-              onClicked: {
-                const idx = Config.blockedUsers.indexOf(screenName);
-                if (idx === -1) {
-                  if (screenName === "") return;
-                  Config.blockedUsers.push(screenName);
-                } else {
-                  Config.blockedUsers.splice(idx, 1);
+              anchors.bottom: parent.bottom
+              anchors.margins: 4
+              height: playerRow.lineHeight - 8
+              visible: playerRow.canGift
+              W.MButton {
+                Layout.fillWidth: true
+                size: "xs"
+                text: Lua.tr("Give Flower")
+                onClicked: roomDrawer.sendGift(pid, "Flower")
+              }
+              W.MButton {
+                Layout.fillWidth: true
+                size: "xs"
+                text: Lua.tr("Give Egg")
+                onClicked: roomDrawer.sendGift(pid, Math.random() < 0.03 ? "GiantEgg" : "Egg")
+              }
+            }
+
+            RowLayout {
+              anchors.left: parent.left
+              anchors.right: parent.right
+              height: playerRow.lineHeight
+              anchors.leftMargin: 10
+              anchors.rightMargin: 8
+              spacing: 6
+
+              Text {
+                Layout.fillWidth: true
+                color: Config.surfaceTextColor
+                font.family: Config.fontBody
+                font.pixelSize: Config.uiFontSize(13)
+                textFormat: Text.StyledText
+                elide: Text.ElideRight
+                text: {
+                  let ret = screenName;
+                  if (Config.hideScreenName) {
+                    ret = seat !== -1 ? Lua.tr("seat#" + seat.toString()) : Lua.tr("Player") + (index + 1).toString();
+                  }
+                  if (observing) {
+                    ret = '*' + Lua.tr('Observe') + '* ' + ret;
+                  }
+                  if (netState == 2) {
+                    ret = '<font color="#3E5F8E">[' + Lua.tr('Trust') + ']</font> ' + ret;
+                  } else if (netState == 3) {
+                    ret = '<font color="#B3261E">[' + Lua.tr('Run Away') + ']</font> ' + ret;
+                  } else if (netState == 5) {
+                    ret = '<font color="#3E5F8E">[' + Lua.tr('Robot') + ']</font> ' + ret;
+                  } else if (netState == 6) {
+                    ret = '<font color="#8A857A">[' + Lua.tr('Offline') + ']</font> ' + ret;
+                  }
+                  return ret;
                 }
-                Config.blockedUsersChanged();
+              }
+
+              W.MButton {
+                id: viewButton
+                size: "xs"
+                text: Lua.tr("Observe")
+                visible: Config.observing && !observing
+                enabled: screenName != Self.screenName
+                onClicked: {
+                  Lua.client.changeSelf(pid);
+                  ClientInstance.notifyServer("PushRequest", ["observe_player", pid].join(","));
+                }
+              }
+
+              W.MButton {
+                id: blockButton
+                size: "xs"
+                text: !Config.blockedUsers.includes(screenName)
+                    ? Lua.tr("Block Chatter") : Lua.tr("Unblock Chatter")
+                visible: !Config.replaying
+                enabled: pid > 0 && pid != Self.id
+                onClicked: {
+                  const idx = Config.blockedUsers.indexOf(screenName);
+                  if (idx === -1) {
+                    if (screenName === "") return;
+                    Config.blockedUsers.push(screenName);
+                  } else {
+                    Config.blockedUsers.splice(idx, 1);
+                  }
+                  Config.blockedUsersChanged();
+                }
               }
             }
           }
@@ -613,17 +952,24 @@ Item {
       }
     }
 
+    function sendGift(pid, kind) {
+      if (Config.observing || Config.replaying || root.replaySession || !Lua.call("IsRoomObserver", pid)) return;
+      ClientInstance.notifyServer("Chat", { type: 2, msg: "$@" + kind + ":" + pid });
+    }
+
     onAboutToHide: {
-      // 安卓下在聊天时关掉Popup会在下一次点开时完全卡死
-      // 可能是Qt的bug 总之为了伺候安卓需要把聊天框赶走
-      rememberedIdx = drawerBar.currentIndex;
+      if (loglessMode) {
+        loglessRememberedIdx = drawerBar.currentIndex;
+      } else {
+        rememberedIdx = drawerBar.currentIndex;
+      }
       drawerBar.currentIndex = 0;
     }
 
     onAboutToShow: {
-      drawerBar.currentIndex = rememberedIdx;
+      drawerBar.currentIndex = loglessMode ? loglessRememberedIdx : rememberedIdx;
       playerListModel.clear();
-      const ps = Lua.getPlayersAndObservers();
+      const ps = Lua.getPlayersAndObservers() || [];
       ps.forEach(p => {
         playerListModel.append({
           pid: p.id,
@@ -647,6 +993,7 @@ Item {
   Shortcut {
     sequence: "T"
     onActivated: {
+      roomDrawer.loglessMode = false;
       roomDrawer.open();
     }
   }
@@ -666,25 +1013,22 @@ Item {
 
   function enterLobby(sender, data) {
     App.quitPage();
-
     App.setBusy(false);
     Cpp.notifyServer("RefreshRoomList", "");
     Config.saveConf();
   }
 
-  function specialChat(pid, data, msg) {
-    // skill audio: %s%d[%s]
-    // death audio: ~%s
-    // something special: !%s:...
+  Item {
+    id: observerGiftTarget
+    x: 24
+    y: parent.height / 2
+  }
 
-    const time = data.time;
-    const userName = data.userName;
-    const general = Lua.tr(data.general);
+  function specialChat(pid, data, msg) {
     const room = gameLoader.item;
 
-    if (msg.startsWith("@")) { // 蛋花
-      if (Config.hidePresents)
-        return true;
+    if (msg.startsWith("@")) {
+      if (Config.hidePresents) return true;
 
       const splited = msg.split(":");
       const type = splited[0].slice(1);
@@ -706,31 +1050,41 @@ Item {
           const toGetter = room.getPhotoOrObserver || room.getPhoto || null;
           if (!fromGetter || !toGetter) return false;
           const fromItem = fromGetter(fromId);
-          const fromPos = mapFromItem(fromItem, fromItem.width / 2,
-                                      fromItem.height / 2);
-          const toItem = toGetter(toId);
-          const toPos = mapFromItem(toItem, toItem.width / 2,
-                                    toItem.height / 2);
+          let toItem = toGetter(toId);
+          // 局内没有旁观席。抽屉展开时飞向对应行，否则飞向左侧聊天入口。
+          if (!toItem && !room.getPhotoOrObserver && Number.isInteger(toId) && Lua.call("IsRoomObserver", toId)) {
+            toItem = observerGiftTarget;
+            if (roomDrawer.opened && playerList.visible) {
+              for (let i = 0; i < playerListModel.count; i++) {
+                if (playerListModel.get(i).pid !== toId) continue;
+                const row = playerList.itemAtIndex(i);
+                if (row && row.y + row.height > playerList.contentY &&
+                    row.y < playerList.contentY + playerList.height) toItem = row;
+                break;
+              }
+            }
+          }
+          // 旁观者可能刚离开，或当前场景没有对应立绘。
+          if (!fromItem || !toItem) return true;
+          const fromPos = room.mapFromItem(fromItem, fromItem.width / 2, fromItem.height / 2);
+          const toPos = room.mapFromItem(toItem, toItem.width / 2, toItem.height / 2);
           const egg = component.createObject(room, { start: fromPos, end: toPos });
           egg.finished.connect(() => egg.destroy());
           egg.running = true;
-
           return true;
         }
         default:
           return false;
       }
-    } else if (msg.startsWith("!") || msg.startsWith("~")) { // 胜利、阵亡
+    } else if (msg.startsWith("!") || msg.startsWith("~")) {
       const g = msg.slice(1);
       const extension = Ltk.getGeneralData(g).extension;
       if (!Config.disableMsgAudio) {
         const path = SkinBank.getAudio(g, extension, msg.startsWith("!") ? "win" : "death");
         Backend.playSound(path);
       }
-
-      const m = Lua.tr(msg);
-      data.msg = m;
-    } else { // 技能
+      data.msg = Lua.tr(msg);
+    } else {
       const split = msg.split(":");
       if (split.length < 2) return false;
       const skill = split[0];
@@ -738,39 +1092,28 @@ Item {
       const gene = split[2];
 
       if (!Config.disableMsgAudio) {
-        let i = idx;
-        let general = gene;
-
-        // let extension = data.extension;
-        let extension;
-        let path;
-        let dat;
         const tryPlaySound = (general) => {
           if (general) {
             const dat = Ltk.getGeneralData(general);
             const extension = dat.extension;
             const path = SkinBank.getAudio(skill + "_" + general, extension, "skill");
             if (path !== undefined) {
-              Backend.playSound(path, i);
+              Backend.playSound(path, idx);
               return true;
             }
           }
           return false;
         };
 
-        // Try main general first, then deputy general
-        if (!tryPlaySound(general)) {
-          // finally normal skill
-          dat = Ltk.getSkillData(skill);
-          extension = dat.extension;
-          path = SkinBank.getAudio(skill, extension, "skill");
-          Backend.playSound(path, i);
+        if (!tryPlaySound(gene)) {
+          const dat = Ltk.getSkillData(skill);
+          const extension = dat.extension;
+          const path = SkinBank.getAudio(skill, extension, "skill");
+          Backend.playSound(path, idx);
         }
       }
 
-      const m = Lua.tr("$" + skill + (gene ? "_" + gene : "")
-                          + (idx ? idx.toString() : ""));
-      data.msg = m;
+      data.msg = Lua.tr("$" + skill + (gene ? "_" + gene : "") + (idx ? idx.toString() : ""));
     }
   }
 
@@ -779,8 +1122,7 @@ Item {
     const room = gameLoader.item;
 
     const photo = typeof room.getPhoto === 'function' ? room.getPhoto(pid) : null;
-    if (!photo && Config.hideObserverChatter)
-      return;
+    if (!photo && Config.hideObserverChatter) return;
 
     msg = msg.replace(/\{emoji([0-9]+)\}/g,
       `<img src="${Cpp.path}/image/emoji/$1.png" height="16" width="16" />`);
@@ -788,15 +1130,13 @@ Item {
       `<img src="${Cpp.path}/image/emoji/$1.png" height="16" width="16" />`);
 
     if (raw.msg.startsWith("$")) {
-      if (specialChat(pid, raw, raw.msg.slice(1))) return; // 蛋花、语音
+      if (specialChat(pid, raw, raw.msg.slice(1))) return;
     }
 
     chat.append(msg, raw);
 
     if (!photo) {
-      const user = raw.userName;
-      const m = raw.msg;
-      danmu.sendLog(`${user}: ${m}`);
+      danmu.sendLog(`${raw.userName}: ${raw.msg}`);
       return;
     } else if (photo.chat) {
       photo.chat(raw.msg);
@@ -807,7 +1147,7 @@ Item {
     danmu.sendLog(msg);
     chat.append(null, {
       msg: msg,
-      general: "__server", // FIXME: 基于默认读取貂蝉的数据
+      general: "__server",
       userName: "",
       time: "Server",
     });
@@ -827,6 +1167,7 @@ Item {
   }
 
   function resetRoomPage() {
+    surrenderNegotiationVisible = false;
     Lua.resetClientLua();
     gameLoader.sourceComponent = Qt.createComponent("Fk.Pages.Common", "WaitingRoom");
     log.clear();
@@ -835,6 +1176,7 @@ Item {
   }
 
   function continueGame() {
+    surrenderNegotiationVisible = false;
     Lua.resetClientLua();
     gameLoader.sourceComponent = Qt.createComponent("Fk.Pages.Common", "WaitingRoom");
     log.clear();
@@ -843,9 +1185,15 @@ Item {
   }
 
   function tryQuitRoom() {
-    if (Config.replaying) {
-      App.quitPage();
+    if (root.replaySession) {
+      if (root.leavingReplay) return;
+      root.leavingReplay = true;
       Backend.controlReplayer("shutdown");
+      if (!pauseButton.running) Backend.controlReplayer("toggle");
+      RoomInvites.setRoom(false);
+      Config.replaying = false;
+      Config.observing = false;
+      App.quitPage();
     } else if (Config.observing || !Lua.client.gameStarted) {
       Cpp.notifyServer("QuitRoom", "");
     } else {
@@ -859,12 +1207,35 @@ Item {
   }
 
   function tryBookmarkRecord() {
-    Backend.saveBlobRecordToFile(ClientInstance.getMyGameData()[0].id); // 建立在自动保存录像基础上
+    Backend.saveBlobRecordToFile(ClientInstance.getMyGameData()[0].id);
     App.showToast("OK.");
   }
 
   function openChat() {
+    roomDrawer.loglessMode = gameContent?.objectName === "WaitingRoom";
+    if (!roomDrawer.loglessMode) roomDrawer.rememberedIdx = 1;
+    else roomDrawer.loglessRememberedIdx = 0;
     roomDrawer.open();
+  }
+
+  function askForSurrenderNegotiation(sender, data) {
+    if (Config.observing || Config.replaying) return;
+    root.surrenderNegotiationId = data[0];
+    let name = data[2];
+    const room = gameLoader.item;
+    const photo = typeof room.getPhoto === 'function' ? room.getPhoto(data[1]) : null;
+    const roleShown = photo?.dataModel?.role_shown ?? photo?.role_shown ?? false;
+    if (!roleShown) name = Lua.tr("A friend");
+    surrenderNegotiationRequestDialog.informativeText =
+      Lua.tr("%1 wants to surrender. Agree?").arg(name);
+    surrenderNegotiationRequestDialog.open();
+  }
+
+  function closeSurrenderNegotiation(sender, data) {
+    if (root.surrenderNegotiationId === data[0]) {
+      root.surrenderNegotiationId = "";
+      surrenderNegotiationRequestDialog.close();
+    }
   }
 
   Component.onCompleted: {
@@ -874,11 +1245,19 @@ Item {
     overlay.addCallback(Command.ChangeRoomPage, changeRoomPage);
     overlay.addCallback(Command.ResetRoomPage, resetRoomPage);
     overlay.addCallback(Command.ContinueGame, continueGame);
+    overlay.addCallback(Command.StartGame, refreshSurrenderNegotiationVisibility);
+    overlay.addCallback("BPSurrenderClockChanged", refreshSurrenderNegotiationVisibility);
+    overlay.addCallback(Command.PropertyUpdate, onNegotiationPlayerStateChanged);
+    overlay.addCallback(Command.GameOver, () => surrenderNegotiationVisible = false);
 
     overlay.addCallback(Command.IWantToQuitRoom, tryQuitRoom);
     overlay.addCallback(Command.IWantToSaveRecord, trySaveRecord);
     overlay.addCallback(Command.IWantToBookmarkRecord, trySaveRecord);
     overlay.addCallback(Command.IWantToChat, openChat);
+    overlay.addCallback("AskForSurrenderNegotiation", askForSurrenderNegotiation);
+    overlay.addCallback("CloseSurrenderNegotiation", closeSurrenderNegotiation);
+
+    refreshSurrenderNegotiationVisibility();
 
     overlay.addCallback(Command.ReplayerDurationSet, (_, j) => {
       root.replayerDuration = parseInt(j);

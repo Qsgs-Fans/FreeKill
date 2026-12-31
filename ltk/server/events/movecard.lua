@@ -46,6 +46,16 @@ function MoveCards:main()
   local room = self.room
   local moveCardsData = self.data
 
+  -- 锁视可能在 BeforeCardsMove 中改变，保留原装备供卸装时使用。
+  local beforeEquips = {}
+  for _, data in ipairs(moveCardsData) do
+    for _, info in ipairs(data.moveInfo) do
+      if data.from and info.fromArea == Player.Equip then
+        beforeEquips[info.cardId] = data.from:getVirtualEquip(info.cardId) or Fk:getCardById(info.cardId)
+      end
+    end
+  end
+
   room.logic:trigger(fk.BeforeCardsMove, nil, moveCardsData)
 
   local new_data = {}
@@ -64,6 +74,10 @@ function MoveCards:main()
             if card:getMark(MarkEnum.DestructIntoDiscard) ~= 0 and data.toArea == Card.DiscardPile then
               will_destruct = true
             end
+            if card:getMark(MarkEnum.DestructOutMyArea) ~= 0 and data.to ~= data.from and
+              (info.fromArea == Card.PlayerHand or info.fromArea == Card.PlayerEquip) then
+              will_destruct = data.moveReason ~= fk.ReasonUse
+            end
             if card:getMark(MarkEnum.DestructOutMyEquip) ~= 0 and info.fromArea == Card.PlayerEquip then
               will_destruct = info.fromArea == Card.PlayerEquip
             end
@@ -74,6 +88,7 @@ function MoveCards:main()
             end
             if will_destruct then
               room:setCardMark(card, MarkEnum.DestructIntoDiscard, 0)
+              room:setCardMark(card, MarkEnum.DestructOutMyArea, 0)
               room:setCardMark(card, MarkEnum.DestructOutMyEquip, 0)
               room:setCardMark(card, MarkEnum.DestructOutEquip, 0)
               table.insert(destruct_ids, info.cardId)
@@ -139,7 +154,7 @@ function MoveCards:main()
           data.from:removeVirtualEquip(info.cardId)
         end
         if realFromArea == Player.Equip and data.from and info.beforeCard.type == Card.TypeEquip then
-          table.insert(uninstalls, {info.beforeCard, data.from})
+          table.insert(uninstalls, {beforeEquips[info.cardId] or info.beforeCard, data.from})
         end
 
         local currentCard = Fk:getCardById(info.cardId) --[[@as EquipCard]]
@@ -549,7 +564,7 @@ function MoveEventWrappers:throwCard(card_ids, skillName, who, thrower)
 end
 
 --- 重铸一名角色的牌。
----@param card_ids integer[] @ 被重铸的牌
+---@param card_ids integer|integer[] @ 被重铸的牌
 ---@param who ServerPlayer @ 重铸的角色
 ---@param skillName? string @ 技能名，默认为“重铸”
 ---@param moveMark? table|string @ 移动后自动赋予标记，格式：{标记名(支持-inarea后缀，移出值代表区域后清除), 值}
@@ -557,7 +572,7 @@ end
 function MoveEventWrappers:recastCard(card_ids, who, skillName, moveMark)
   ---@cast self Room
   if type(card_ids) == "number" then
-    card_ids = {card_ids}
+    card_ids = {card_ids} ---@cast card_ids integer[]
   end
   skillName = skillName or "recast"
   self:moveCards({

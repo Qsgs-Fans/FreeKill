@@ -22,6 +22,22 @@ CommonScrollBar 1.0 CommonScrollBar.qml
 
 PopupItem 1.0 PopupItem.qml
 
+# Material v2.1 基础原语
+UiIcon 1.0 UiIcon.qml
+BrandSeal 1.0 BrandSeal.qml
+SceneCanvas 1.0 SceneCanvas.qml
+WallpaperVignette 1.0 WallpaperVignette.qml
+MButton 1.0 MButton.qml
+MIconButton 1.0 MIconButton.qml
+MTag 1.0 MTag.qml
+MChip 1.0 MChip.qml
+MTextField 1.0 MTextField.qml
+MSwitch 1.0 MSwitch.qml
+MStepper 1.0 MStepper.qml
+TopAppBar 1.0 TopAppBar.qml
+RightDrawer 1.0 RightDrawer.qml
+SectionEyebrow 1.0 SectionEyebrow.qml
+
 # 只是封装而已
 PageBase 1.0 PageBase.qml
 PopupLoader 1.0 PopupLoader.qml

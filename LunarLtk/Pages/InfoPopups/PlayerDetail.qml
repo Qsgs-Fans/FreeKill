@@ -6,6 +6,7 @@ import QtQuick.Layouts
 
 import Fk
 import Fk.Components.Common
+import Fk.Components.WaitingRoom as WaitingRoom
 import Fk.Widgets as W
 
 import LunarLtk
@@ -22,6 +23,7 @@ ColumnLayout {
   signal finish()
 
   required property PhotoModel dataModel
+  readonly property var accountTitle: Config.titleForPlayer(root.dataModel.playerid)
 
   RowLayout {
     spacing: 8
@@ -33,35 +35,61 @@ ColumnLayout {
     }
 
     ColumnLayout {
-      Text {
-        id: screenName
-        font.pixelSize: 18
-        color: "#E4D5A0"
-        text: {
-          const id = dataModel.playerid;
-          if (id === 0 || id === undefined) return "";
+      Layout.fillWidth: true
 
-          let ret = Config.hideScreenName ?
-            (root.dataModel.seatNumber ? Lua.tr("seat#" + root.dataModel.seatNumber.toString()) : Lua.tr("Player"))
-            : root.dataModel.screenName; // 如果有座位号，显示几号位
+      RowLayout {
+        Layout.fillWidth: true
+        spacing: 8
 
-          const gamedata = Lua.getPlayerGameData(id);
-          const totalTime = gamedata[3];
-          const h = (totalTime / 3600).toFixed(2);
-          const m = Math.floor(totalTime / 60);
-          if (m < 100) {
-            ret += " (" + Lua.tr("TotalGameTime: %1 min").arg(m) + ")";
-          } else {
-            ret += " (" + Lua.tr("TotalGameTime: %1 h").arg(h) + ")";
+        WaitingRoom.TitleItem {
+          objectName: "detailPlayerTitle"
+          visible: !Config.hideAllTitles && root.dataModel.playerid > 0 && root.accountTitle.title !== ""
+          title: root.accountTitle.title ? "【" + root.accountTitle.title + "】" : ""
+          style: root.accountTitle.style || "orange"
+          Layout.preferredWidth: Math.min(TitleBank.badgeWidth,
+            Math.max(0, (root.width - avatar.Layout.preferredWidth - 8) * 0.4))
+          Layout.preferredHeight: implicitHeight * Layout.preferredWidth / implicitWidth
+          Layout.minimumWidth: Layout.preferredWidth
+          Layout.maximumWidth: Layout.preferredWidth
+          Layout.alignment: Qt.AlignVCenter
+        }
+
+        Text {
+          id: screenName
+          Layout.fillWidth: true
+          Layout.minimumWidth: 0
+          elide: Text.ElideRight
+          textFormat: Text.PlainText
+          font.pixelSize: 18
+          color: "#E4D5A0"
+          text: {
+            const id = dataModel.playerid;
+            if (id === 0 || id === undefined) return "";
+
+            let ret = Config.hideScreenName ?
+              (root.dataModel.seatNumber ? Lua.tr("seat#" + root.dataModel.seatNumber.toString()) : Lua.tr("Player"))
+              : root.dataModel.screenName; // 如果有座位号，显示几号位
+
+            const gamedata = Lua.getPlayerGameData(id);
+            const totalTime = gamedata[3];
+            const h = (totalTime / 3600).toFixed(2);
+            const m = Math.floor(totalTime / 60);
+            if (m < 100) {
+              ret += " (" + Lua.tr("TotalGameTime: %1 min").arg(m) + ")";
+            } else {
+              ret += " (" + Lua.tr("TotalGameTime: %1 h").arg(h) + ")";
+            }
+
+            return ret;
           }
-
-          return ret;
         }
       }
 
       Text {
         id: playerGameData
         Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        elide: Text.ElideRight
         font.pixelSize: 18
         color: "#E4D5A0"
         text: {
@@ -79,6 +107,20 @@ ColumnLayout {
             Lua.tr("Win=%1 Run=%2 Total=%3").arg(winRate.toFixed(2))
               .arg(runRate.toFixed(2)).arg(total);
         }
+      }
+
+      Text {
+        objectName: "detailAchievementPoints"
+        // 服务器随称号广播的公开战功点数；未启用战功或尚未同步时不显示。
+        readonly property int points: typeof root.accountTitle.achievementPoints === "number"
+          ? root.accountTitle.achievementPoints : -1
+        visible: root.dataModel.playerid > 0 && points >= 0
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        elide: Text.ElideRight
+        font.pixelSize: 16
+        color: "#F0C870"
+        text: "战功点 " + points
       }
     }
   }
@@ -126,6 +168,18 @@ ColumnLayout {
       onClicked: {
         enabled = false;
         root.givePresent("Shoe");
+        root.finish();
+      }
+    }
+
+    MetroButton {
+      text: Lua.tr("Observe")
+      visible: Config.observing
+      onClicked: {
+        Lua.client.changeSelf(root.dataModel.playerid);
+        ClientInstance.notifyServer("PushRequest", [
+          "observe_player", root.dataModel.playerid
+        ].join(","));
         root.finish();
       }
     }

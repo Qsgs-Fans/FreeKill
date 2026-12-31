@@ -1,292 +1,324 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
 import Fk
+import Fk.Widgets as W
 
-Flickable {
+Item {
   id: root
-  height: parent.height
-  width: layout.width
   anchors.fill: parent
-  anchors.margins: 16
-  clip: true
-  contentWidth: layout.width
-  contentHeight: layout.height
-  ScrollBar.vertical: ScrollBar {}
-  ScrollBar.horizontal: ScrollBar {} // considering long game mode name
 
   signal finished()
+  signal finish()
+
+  property var selectedModes: []
+  property int fullState: 2        // 0: Full, 1: Not Full, 2: Any
+  property int passwordState: 2    // 0: Has Password, 1: No Password, 2: Any
+
+  readonly property int activeConditionCount: {
+    let n = 0;
+    if (nameField.text.trim() !== "") n++;
+    if (idField.text.trim() !== "") n++;
+    n += selectedModes.length;
+    if (fullState !== 2) n++;
+    if (passwordState !== 2) n++;
+    return n;
+  }
+
+  function loadFromConfig() {
+    const f = Config.preferredFilter || { name: "", id: "", modes: [], full: 2, hasPassword: 2 };
+    nameField.text = f.name || "";
+    idField.text = f.id || "";
+    selectedModes = Array.isArray(f.modes) ? f.modes.slice() : [];
+    fullState = (f.full === 0 || f.full === 1) ? f.full : 2;
+    passwordState = (f.hasPassword === 0 || f.hasPassword === 1) ? f.hasPassword : 2;
+  }
+
+  function toggleMode(modeName) {
+    const next = selectedModes.slice();
+    const idx = next.indexOf(modeName);
+    if (idx >= 0) next.splice(idx, 1);
+    else next.push(modeName);
+    selectedModes = next;
+  }
+
+  function clearFilters() {
+    Config.preferredFilter = {
+      name: "",
+      id: "",
+      modes: [],
+      full: 2,
+      hasPassword: 2,
+    };
+    Config.preferredFilterChanged();
+    loadFromConfig();
+    if (typeof opTimer !== "undefined" && opTimer) opTimer.start();
+    ClientInstance.notifyServer("RefreshRoomList", "");
+    root.finished();
+    root.finish();
+  }
+
+  function applyFilters() {
+    const f = Config.preferredFilter;
+    f.name = nameField.text.trim();
+    f.id = idField.text.trim();
+    f.modes = selectedModes.slice();
+    f.full = fullState;
+    f.hasPassword = passwordState;
+    Config.preferredFilterChanged();
+    Config.saveConf();
+
+    if (typeof roomModel !== "undefined" && roomModel) {
+      for (let i = roomModel.count - 1; i >= 0; i--) {
+        const r = roomModel.get(i);
+        if ((f.name !== "" && !r.roomName.includes(f.name))
+          || (f.id !== "" && !r.roomId.toString().includes(f.id))
+          || (f.modes.length > 0 && !f.modes.includes(Lua.tr(r.gameMode)))
+          || (f.full !== 2 && (f.full === 0 ? r.playerNum < r.capacity : r.playerNum >= r.capacity))
+          || (f.hasPassword !== 2 && (f.hasPassword === 0 ? !r.hasPassword : r.hasPassword))
+        ) {
+          roomModel.remove(i);
+        }
+      }
+    }
+    root.finished();
+    root.finish();
+  }
 
   ColumnLayout {
-    id: layout
-    anchors.top: parent.top
+    anchors.fill: parent
+    spacing: 0
 
-    Item { Layout.fillHeight: true }
+    Flickable {
+      id: bodyFlick
+      Layout.fillWidth: true
+      Layout.fillHeight: true
+      contentWidth: width
+      contentHeight: bodyCol.implicitHeight + 24
+      clip: true
+      ScrollBar.vertical: W.CommonScrollBar {}
 
-    // roomId, roomName, gameMode, playerNum, capacity, hasPassword, outdated
-
-    GridLayout {
-      columns: 2
-
-      // roomName
-      RowLayout {
-        anchors.rightMargin: 8
+      ColumnLayout {
+        id: bodyCol
+        x: 18
+        y: 12
+        width: bodyFlick.width - 36
         spacing: 16
-        Text {
-          color: Config.inkColor
-          text: Lua.tr("Room Name")
-          font.bold: true
-          font.pixelSize: Config.uiFontSize(14)
-        }
-        TextField {
-          id: name
-          maximumLength: 64
-          font.pixelSize: Config.uiFontSize(18)
-          Layout.rightMargin: 16
-          Layout.fillWidth: true
-          text: Config.preferredFilter.name
-        }
-      }
-
-      // roomId
-      RowLayout {
-        anchors.rightMargin: 8
-        spacing: 16
-        Text {
-          color: Config.inkColor
-          text: Lua.tr("Room ID")
-          font.bold: true
-          font.pixelSize: Config.uiFontSize(14)
-        }
-        TextField {
-          id: id
-          maximumLength: 64
-          font.pixelSize: Config.uiFontSize(18)
-          Layout.rightMargin: 16
-          Layout.fillWidth: true
-          text: Config.preferredFilter.id
-        }
-      }
-    }
-
-    // gameMode
-    ButtonGroup {
-      id: childModes
-      exclusive: false
-      checkState: parentModeBox.checkState
-    }
-
-    CheckBox {
-      id: parentModeBox
-      text: Lua.tr("Game Mode")
-      font.bold: true
-      checkState: childModes.checkState
-    }
-    GridLayout {
-      columns: 6
-
-      Repeater {
-        id: modes
-        model: ListModel {
-          id: gameModeList
-        }
-
-        CheckBox {
-          text: name
-          checked: Config.preferredFilter.modes.includes(name)
-          leftPadding: indicator.width
-          ButtonGroup.group: childModes
-        }
-      }
-    }
-
-    RowLayout {
-      anchors.rightMargin: 8
-      // spacing: 64
-      // Layout.fillWidth: true
-
-      // full
-      Column {
-        ButtonGroup {
-          id: childFull
-          exclusive: false
-          checkState: parentFullBox.checkState
-        }
-
-        CheckBox {
-          id: parentFullBox
-          text: Lua.tr("Room Fullness")
-          font.bold: true
-          checkState: childFull.checkState
-        }
 
         GridLayout {
-          columns: 6
+          Layout.fillWidth: true
+          columns: 2
+          columnSpacing: 10
+          rowSpacing: 6
 
-          Repeater {
-            id: fullStates
-            model: ["Full", "Not Full"]
+          ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 4
+            Text {
+              text: Lua.tr("Room Name")
+              color: Config.surfaceVarTextColor
+              font.family: Config.fontBody
+              font.pixelSize: Config.uiFontSize(12)
+              font.weight: Font.Medium
+            }
+            W.MTextField {
+              id: nameField
+              Layout.fillWidth: true
+              maximumLength: 64
+              clearable: true
+              placeholderText: "输入关键字"
+              onAccepted: root.applyFilters()
+            }
+          }
 
-            CheckBox {
-              text: Lua.tr(modelData)
-              checked: Config.preferredFilter.full === index
-              leftPadding: indicator.width
-              ButtonGroup.group: childFull
+          ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 4
+            Text {
+              text: Lua.tr("Room ID")
+              color: Config.surfaceVarTextColor
+              font.family: Config.fontBody
+              font.pixelSize: Config.uiFontSize(12)
+              font.weight: Font.Medium
+            }
+            W.MTextField {
+              id: idField
+              Layout.fillWidth: true
+              mono: true
+              maximumLength: 32
+              clearable: true
+              placeholderText: "例如 148"
+              onAccepted: root.applyFilters()
+            }
+          }
+        }
+
+        ColumnLayout {
+          Layout.fillWidth: true
+          spacing: 10
+
+          W.SectionEyebrow {
+            Layout.fillWidth: true
+            text: Lua.tr("Game Mode")
+            trailingText: root.selectedModes.length > 0
+                        ? ("已选 " + root.selectedModes.length + " 项") : "不限模式"
+          }
+
+          GridLayout {
+            Layout.fillWidth: true
+            columns: 4
+            columnSpacing: 6
+            rowSpacing: 6
+
+            Repeater {
+              model: ListModel { id: gameModeList }
+              delegate: W.MChip {
+                required property string name
+                required property int colSpan
+                Layout.fillWidth: true
+                Layout.columnSpan: colSpan
+                Layout.preferredWidth: colSpan
+                Layout.preferredHeight: Math.round(implicitHeight * 2)
+                Layout.minimumWidth: 0
+                text: name
+                checked: root.selectedModes.includes(name)
+                onClicked: root.toggleMode(name)
+              }
+            }
+          }
+        }
+
+        ColumnLayout {
+          Layout.fillWidth: true
+          spacing: 10
+
+          W.SectionEyebrow {
+            Layout.fillWidth: true
+            text: "房间状态"
+          }
+
+          Flow {
+            Layout.fillWidth: true
+            spacing: 6
+
+            W.MChip {
+              height: Math.round(implicitHeight * 2)
+              iconName: "users"
+              text: Lua.tr("Full")
+              checked: root.fullState === 0
+              onClicked: root.fullState = (root.fullState === 0 ? 2 : 0)
+            }
+
+            W.MChip {
+              height: Math.round(implicitHeight * 2)
+              iconName: "users"
+              text: Lua.tr("Not Full")
+              checked: root.fullState === 1
+              onClicked: root.fullState = (root.fullState === 1 ? 2 : 1)
+            }
+
+            W.MChip {
+              height: Math.round(implicitHeight * 2)
+              iconName: "lock"
+              text: Lua.tr("Has Password")
+              checked: root.passwordState === 0
+              onClicked: root.passwordState = (root.passwordState === 0 ? 2 : 0)
+            }
+
+            W.MChip {
+              height: Math.round(implicitHeight * 2)
+              iconName: "lock"
+              text: Lua.tr("No Password")
+              checked: root.passwordState === 1
+              onClicked: root.passwordState = (root.passwordState === 1 ? 2 : 1)
             }
           }
         }
       }
-
-      // hasPassword
-      Column {
-        ButtonGroup {
-          id: childPw
-          exclusive: false
-          checkState: parentPwBox.checkState
-        }
-
-        CheckBox {
-          id: parentPwBox
-          text: Lua.tr("Room Password")
-          font.bold: true
-          checkState: childPw.checkState
-        }
-
-        GridLayout {
-          columns: 6
-
-          Repeater {
-            id: pwStates
-            model: ["Has Password", "No Password"]
-
-            CheckBox {
-              text: Lua.tr(modelData)
-              checked: Config.preferredFilter.hasPassword === index
-              leftPadding: indicator.width
-              ButtonGroup.group: childPw
-            }
-          }
-        }
-      }
-
-      Button {
-        text: Lua.tr("Clear")
-        onClicked: {
-          opTimer.start();
-          Config.preferredFilter = {
-            name: "",
-            id: "",
-            modes : [],
-            full : 2,
-            hasPassword : 2,
-          }
-          Config.preferredFilterChanged();
-          ClientInstance.notifyServer("RefreshRoomList", "");
-          lobby_dialog.item.finished();
-        }
-      }
-
-      Button {
-        text: Lua.tr("OK")
-        // width: 200
-        // enabled: !opTimer.running
-        onClicked: {
-          // opTimer.start();
-          filterRoom();
-          root.finished();
-        }
-      }
     }
 
-    // capacity
-    /*
-    Column {
-      ButtonGroup {
-        id: childCapacity
-        exclusive: false
-        checkState: parentCapacityBox.checkState
-      }
+    Rectangle {
+      Layout.fillWidth: true
+      height: 1
+      color: Config.outlineVariantColor
+    }
 
-      CheckBox {
-        id: parentCapacityBox
-        text: Lua.tr("Room Capacity")
-        font.bold: true
-        checkState: childCapacity.checkState
-      }
+    Rectangle {
+      Layout.fillWidth: true
+      Layout.preferredHeight: 58
+      color: Config.footerSurfaceColor
 
-      GridLayout {
-        columns: 6
+      RowLayout {
+        anchors.fill: parent
+        anchors.leftMargin: 18
+        anchors.rightMargin: 18
+        spacing: 8
 
-        Repeater {
-          id: capacityStates
-          model: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
-
-          CheckBox {
-            text: modelData
-            checked: false
-            leftPadding: indicator.width
-            ButtonGroup.group: childCapacity
+        RowLayout {
+          spacing: 3
+          Text {
+            text: "已选"
+            color: Config.surfaceFaintTextColor
+            font.family: Config.fontBody
+            font.pixelSize: Config.uiFontSize(12)
+          }
+          Text {
+            text: String(root.activeConditionCount)
+            color: Config.primaryColor
+            font.family: Config.fontMono
+            font.pixelSize: Config.uiFontSize(12)
+            font.weight: Font.Bold
+          }
+          Text {
+            text: "项条件"
+            color: Config.surfaceFaintTextColor
+            font.family: Config.fontBody
+            font.pixelSize: Config.uiFontSize(12)
           }
         }
-      }
-    }
-    */
 
-    Component.onCompleted: {
-      const mode_data = Lua.getGameModes();
-      mode_data.forEach(d => {
-        gameModeList.append(d);
-      });
+        Item { Layout.fillWidth: true }
+
+        W.MButton {
+          text: Lua.tr("Clear")
+          onClicked: root.clearFilters()
+        }
+
+        W.MButton {
+          variant: "gold"
+          text: Lua.tr("OK")
+          implicitWidth: 92
+          onClicked: root.applyFilters()
+        }
+      }
     }
   }
-  function filterRoom() {
-    let f = Config.preferredFilter;
 
-    f.name = name.text; // 字符串
-    f.id = id.text; // 字符串
-
-    // mode
-    let modeList = [];
-    if (parentModeBox.checkState === Qt.PartiallyChecked) {
-      for (let index = 0; index < modes.count; index++) {
-        var tCheckBox = modes.itemAt(index)
-        if (tCheckBox.checked) {modeList.push(tCheckBox.text)}
-      }
-    }
-    f.modes = modeList; // 翻译后的模式名数组
-
-    f.full = parentFullBox.checkState === Qt.PartiallyChecked ? (fullStates.itemAt(0).checked ? 0 : 1) : 2; // 0: full, 1: not full, 2: all
-    f.hasPassword = parentPwBox.checkState === Qt.PartiallyChecked ? (pwStates.itemAt(0).checked ? 0 : 1) : 2; // 0: has password, 1: no password, 2: all
-
-    // capacity
-    /*
-    let capacityList = [];
-    if (parentCapacityBox.checkState === Qt.PartiallyChecked) {
-      for (let index = 0; index < capacityStates.count; index++) {
-        var nCheckBox = capacityStates.itemAt(index)
-        if (nCheckBox.checked) {capacityList.push(parseInt(nCheckBox.text))}
-      }
-    }
-    */
-
-    Config.preferredFilterChanged();
-
-    for (let i = roomModel.count - 1; i >= 0; i--) {
-      const r = roomModel.get(i);
-      if ((name.text !== '' && !r.roomName.includes(name.text))
-        || (id.text !== '' && !r.roomId.toString().includes(id.text))
-        || (modeList.length > 0 && !modeList.includes(Lua.tr(r.gameMode)))
-        || (f.full !== 2 &&
-          (f.full === 0 ? r.playerNum < r.capacity : r.playerNum >= r.capacity))
-        || (f.hasPassword !== 2 &&
-          (f.hasPassword === 0 ? !r.hasPassword : r.hasPassword))
-        // || (capacityList.length > 0 && !capacityList.includes(r.capacity))
-      ) {
-        roomModel.remove(i);
-      }
-    }
+  Component.onCompleted: {
+    const mode_data = Lua.getGameModes().map((d, idx) => {
+      const label = String(d.name ?? "");
+      const charLen = Array.from(label).length;
+      return {
+        name: label,
+        charLen: charLen,
+        colSpan: charLen > 4 ? 2 : 1,
+        origIdx: idx,
+      };
+    });
+    mode_data.sort((a, b) => {
+      if (a.charLen !== b.charLen) return a.charLen - b.charLen;
+      return a.origIdx - b.origIdx;
+    });
+    mode_data.forEach(d => {
+      gameModeList.append({
+        name: d.name,
+        colSpan: d.colSpan,
+      });
+    });
+    loadFromConfig();
   }
 }

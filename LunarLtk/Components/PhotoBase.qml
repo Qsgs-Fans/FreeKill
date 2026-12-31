@@ -90,7 +90,7 @@ Game.BasicItem {
       }
     }
 
-    SkinArea {
+    SkinMedia {
       id: skin
       general: root.general
       skinName: root.skinSource.name
@@ -124,7 +124,7 @@ Game.BasicItem {
       }
     }
 
-    SkinArea {
+    SkinMedia {
       id: deputySkin
       general: root.deputyGeneral
       skinName: root.deputySkinSource.name
@@ -152,6 +152,65 @@ Game.BasicItem {
     anchors.fill: photoMask
     source: generalImgItem
     maskSource: photoMask
+  }
+
+  // 局内骨骼皮肤直接绘制在可见的离屏 layer 上。
+  // 原 SkinMedia 藏在两层隐藏的 OpacityMask 中，静态图/视频可被回读，QSGRenderNode 却不会出图。
+  // 这里仅接管骨骼分支，静态与视频仍走上面的原路径，避免影响原本正常的换肤。
+  readonly property string mainSkinName: (root.skinSource && root.skinSource.name) || ""
+  readonly property string deputySkinName: (root.deputySkinSource && root.deputySkinSource.name) || ""
+  readonly property bool mainSkeletonActive: !Config.banChangeSkin && !!root.general
+    && Ltk.isSkeletonSkin(root.general, root.mainSkinName)
+  readonly property bool deputySkeletonActive: !Config.banChangeSkin && !!root.deputyGeneral
+    && Ltk.isSkeletonSkin(root.deputyGeneral, root.deputySkinName)
+  readonly property real skeletonOversample: Qt.platform.os === "android" ? 1.5 : 2.0
+
+  Item {
+    id: skeletonPortrait
+    x: photoMask.x
+    y: photoMask.y
+    width: photoMask.width
+    height: photoMask.height
+    visible: root.mainSkeletonActive || root.deputySkeletonActive
+    clip: true
+
+    SkinArea {
+      id: mainSkeletonPortrait
+      x: 0
+      y: 0
+      width: root.deputyGeneral ? parent.width / 2 : parent.width
+      height: parent.height
+      visible: root.mainSkeletonActive
+      general: root.general
+      skinName: root.mainSkeletonActive ? root.mainSkinName : ""
+      hasDeputy: root.deputyGeneral !== ""
+      enabledShown: true
+      layer.enabled: true
+      layer.smooth: true
+      layer.textureSize: Qt.size(
+        Math.max(1, Math.round(width * root.skeletonOversample)),
+        Math.max(1, Math.round(height * root.skeletonOversample))
+      )
+    }
+
+    SkinArea {
+      id: deputySkeletonPortrait
+      x: parent.width / 2
+      y: 0
+      width: parent.width / 2
+      height: parent.height
+      visible: root.deputySkeletonActive
+      general: root.deputyGeneral
+      skinName: root.deputySkeletonActive ? root.deputySkinName : ""
+      hasDeputy: true
+      enabledShown: true
+      layer.enabled: true
+      layer.smooth: true
+      layer.textureSize: Qt.size(
+        Math.max(1, Math.round(width * root.skeletonOversample)),
+        Math.max(1, Math.round(height * root.skeletonOversample))
+      )
+    }
   }
 
   Image {
@@ -207,7 +266,7 @@ Game.BasicItem {
     text: {
       let ret = screenName;
       if (Config.blockedUsers?.includes(screenName))
-      ret = Lua.tr("<Blocked> ") + ret;
+        ret = Lua.tr("<Blocked> ") + ret;
       return ret;
     }
     visible: !Config.hideScreenName
@@ -275,6 +334,19 @@ Game.BasicItem {
 
       Cpp.notifyServer("PushRequest", command)
     }
+  }
+
+  function playSkinAction(action, generalName) {
+    if (Config.banChangeSkin) return false;
+    let played = false;
+    // 局内骨骼由可见的 skeletonPortrait 绘制；skin/deputySkin 是藏在 OpacityMask 里的旧层，
+    // 动作必须发给实际显示的那一层，否则骨骼会一直待机。
+    const mainTarget = root.mainSkeletonActive ? mainSkeletonPortrait : skin;
+    if (!generalName || generalName === skin.general) played = mainTarget.playAction(action) || played;
+    const deputyTarget = root.deputySkeletonActive ? deputySkeletonPortrait : deputySkin;
+    if (root.deputyGeneral && (!generalName || generalName === deputySkin.general))
+      played = deputyTarget.playAction(action) || played;
+    return played;
   }
 
   function chat(msg) {

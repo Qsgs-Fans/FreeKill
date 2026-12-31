@@ -4,7 +4,6 @@ import QtQuick
 import Qt5Compat.GraphicalEffects
 
 import Fk
-import Fk.Widgets as W
 import Fk.Components.Common
 
 import LunarLtk.Components
@@ -24,6 +23,30 @@ Item {
   signal finish()
 
   anchors.fill: parent
+
+  function selectMainSkin(item, index, name) {
+    if (item.selected) {
+      root.selected_skin = index === 0 ? "-" : name;
+      for (let i = 0; i < skinsRepeater.count; i++) {
+        const other = skinsRepeater.itemAt(i);
+        if (other && other !== item) other.selected = false;
+      }
+    } else {
+      root.selected_skin = "";
+    }
+  }
+
+  function selectDeputySkin(item, index, name) {
+    if (item.selected) {
+      root.selected_deputy_skin = index === 0 ? "-" : name;
+      for (let i = 0; i < deputySkinsRepeater.count; i++) {
+        const other = deputySkinsRepeater.itemAt(i);
+        if (other && other !== item) other.selected = false;
+      }
+    } else {
+      root.selected_deputy_skin = "";
+    }
+  }
 
   Item {
     id: title
@@ -114,6 +137,7 @@ Item {
         model: [root.orig_general].concat(root.skins ?? [])
 
         SkinItem {
+          id: mainSkinItem
           required property int index
           required property var modelData
           text: Lua.tr(modelData)
@@ -121,23 +145,13 @@ Item {
           skinName: index === 0 ? "" : modelData
           y: 25
 
-          W.TapHandler {
-            onTapped: {
-              if (parent.selected) {
-                root.selected_skin = "";
-              } else if (parent.index === 0) {
-                root.selected_skin = "-";
-              } else {
-                root.selected_skin = parent.modelData;
-              }
-              
-              for (let i = 0; i < skinsRepeater.count; i++) {
-                if (i !== parent.index) {
-                  skinsRepeater.itemAt(i).selected = false;
-                }
-              };
-              parent.selected = !parent.selected;
-            }
+          // BasicItem 已负责切换 selected 并发出 clicked，这里只同步选择结果，
+          // 不能再挂第二个 TapHandler，否则同一次点击会被处理两次。
+          onClicked: root.selectMainSkin(mainSkinItem, index, modelData)
+
+          Component.onCompleted: {
+            const current = (Config.enabledSkins ?? {})[root.orig_general] ?? "";
+            selected = index === 0 ? current === "" : current === modelData;
           }
         }
       }
@@ -189,6 +203,7 @@ Item {
         model: [root.orig_deputy].concat(root.deputy_skins ?? [])
 
         SkinItem {
+          id: deputySkinItem
           required property int index
           required property var modelData
           text: Lua.tr(modelData)
@@ -196,22 +211,11 @@ Item {
           skinName: index === 0 ? "" : modelData
           y: 25
 
-          W.TapHandler {
-            onTapped: {
-              if (parent.selected) {
-                root.selected_deputy_skin = "";
-              } else if (parent.index === 0) {
-                root.selected_deputy_skin = "-";
-              } else {
-                root.selected_deputy_skin = parent.modelData;
-              }
-              for (let i = 0; i < deputySkinsRepeater.count; i++) {
-                if (i !== parent.index) {
-                  deputySkinsRepeater.itemAt(i).selected = false;
-                }
-              };
-              parent.selected = !parent.selected;
-            }
+          onClicked: root.selectDeputySkin(deputySkinItem, index, modelData)
+
+          Component.onCompleted: {
+            const current = (Config.enabledSkins ?? {})[root.orig_deputy] ?? "";
+            selected = index === 0 ? current === "" : current === modelData;
           }
         }
       }

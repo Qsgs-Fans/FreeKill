@@ -32,7 +32,7 @@ QtObject {
     if (prompt !== "") return Ltk.processPrompt(prompt);
     const pre_prompt = Ltk.processPrompt(Ltk.chooseGeneralPrompt(ruleType, generals, extraData));
     if (pre_prompt !== "") return pre_prompt;
-    const suffix = Lua.client.getSettings("enableFreeAssign") ? `(${Lua.tr("Enable free assign")})` : "";
+    const suffix = !root.extraData?.disableFreeAssign && Lua.client.getSettings("enableFreeAssign") ? `(${Lua.tr("Enable free assign")})` : "";
     const ret = Lua.tr("$ChooseGeneral").arg(choiceNum) + suffix;
     return ret;
   }

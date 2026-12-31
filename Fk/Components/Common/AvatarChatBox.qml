@@ -2,13 +2,17 @@
 
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Controls.Basic as Basic
 import QtQuick.Layouts
 
 import Fk.Widgets as W
 import Fk
 import LunarLtk
+import Fk.Components.WaitingRoom
 
 Rectangle {
+  id: root
+  property string openPanel: ""
   color: "transparent"
   property bool isLobby: false
 
@@ -17,7 +21,7 @@ Rectangle {
     let avatar;
     if (general == "__server") {
       general = "";
-      avatar = "__server"
+      avatar = "__server";
     } else if (!Ltk.getPlayer(data.sender)) {
       avatar = "__observer";
     }
@@ -26,9 +30,11 @@ Rectangle {
       general: general,
       msg: data.msg,
       userName: data.userName,
+      userTitle: data.title ?? Config.titleForPlayer(data.sender).title,
+      userTitleStyle: data.titleStyle ?? Config.titleForPlayer(data.sender).style,
       time: data.time,
       isSelf: data.sender === Cpp.self.id,
-    })
+    });
   }
 
   function clear() {
@@ -40,15 +46,11 @@ Rectangle {
     const sks = Ltk.getGeneralDetail(general).skill;
     sks.forEach(t => {
       if (!t.name.startsWith('#')) {
-        //generalText.append((t.is_related_skill ? "<font color=\"purple\"><b>" : "<b>") + Lua.tr(t.name) +
-        //"</b>: " + t.description + (t.is_related_skill ? "</font>" : ""));
-
         const gdata = Ltk.getGeneralData(general);
         const extension = gdata.extension;
         let ret = false;
         for (let i = 0; i < 999; i++) {
           const fname = SkinBank.getAudioRealPath(t.name + "_" + general + (i !== 0 ? i.toString() : ""), extension, "skill");
-
           if (fname !== undefined) {
             ret = true;
             skills.append({ name: t.name, idx: i, specific: true, general: general });
@@ -61,10 +63,9 @@ Rectangle {
           if (!skilldata) return;
           const extension = skilldata.extension;
           for (let i = 0; i < 999; i++) {
-            const fname = SkinBank.getAudioRealPath(t.name+ (i !== 0 ? i.toString() : ""), extension, "skill");
-
+            const fname = SkinBank.getAudioRealPath(t.name + (i !== 0 ? i.toString() : ""), extension, "skill");
             if (fname !== undefined) {
-              skills.append({ name: t.name, idx: i, specific: false, general: general});
+              skills.append({ name: t.name, idx: i, specific: false, general: general });
             } else {
               if (i > 0) break;
             }
@@ -79,61 +80,103 @@ Rectangle {
     const extension = Ltk.getGeneralData(general).extension;
     const fname = SkinBank.getAudioRealPath(general, extension, isWin ? "win" : "death");
     if (Backend.exists(fname)) {
-      skills.append({ name: (isWin ? "!" : "~") + general });
+      skills.append({ name: (isWin ? "!" : "~") + general, idx: 0, specific: false, general: general });
     }
   }
 
   function loadSkills() {
     skills.clear();
-
     const self = Lua.selfPlayer;
-    const general = self.general;
+    const general = self ? self.general : "";
     if (general) {
       loadGeneralSkillAudios(general);
       findWinDeathAudio(general, true);
       findWinDeathAudio(general, false);
     }
-    const deputyGeneral = self.deputyGeneral;
+    const deputyGeneral = self ? self.deputyGeneral : "";
     if (deputyGeneral) {
       loadGeneralSkillAudios(deputyGeneral);
       findWinDeathAudio(deputyGeneral, true);
       findWinDeathAudio(deputyGeneral, false);
     }
     for (let i = 1; i <= 23; i++) {
-      skills.append({ name: "fastchat_m", idx: i, specific: false });
+      skills.append({ name: "fastchat_m", idx: i, specific: false, general: "" });
     }
+  }
+
+  function sendCurrentMessage() {
+    if (opTimer.running) return;
+    const msg = chatEdit.text.trim();
+    if (msg === "") return;
+    opTimer.start();
+    ClientInstance.notifyServer("Chat", {
+      type: root.isLobby ? 1 : 2,
+      msg: chatEdit.text
+    });
+    chatEdit.text = "";
   }
 
   Timer {
     id: opTimer
-    interval: 1500
+    interval: 1200
   }
 
   Component {
     id: avatarDelegate
     Item {
       width: chatLogBox.width
-      height: childrenRect.height
+      height: childrenRect.height + 6
+
       Avatar {
         id: avatarPic
-        width: 36
-        height: 36
+        width: 34
+        height: 34
         general: avatar
         anchors.top: parent.top
-        anchors.topMargin: 8
+        anchors.topMargin: 6
         anchors.left: isSelf ? undefined : parent.left
         anchors.right: !isSelf ? undefined : parent.right
       }
 
-      Text {
-        id: unameLbl
-        color: Config.inkColor
+      Item {
+        id: chatHeader
+        readonly property real availableWidth: Math.max(0, parent.width - avatarPic.width - 14)
+        width: Math.min(availableWidth, unameLbl.implicitWidth
+                        + (chatTitle.visible ? chatTitle.width + 6 : 0))
+        height: Math.max(unameLbl.implicitHeight, chatTitle.visible ? chatTitle.height : 0)
+        anchors.top: parent.top
+        anchors.topMargin: 4
         anchors.left: isSelf ? undefined : avatarPic.right
         anchors.right: !isSelf ? undefined : avatarPic.left
-        anchors.margins: 6
-        font.pixelSize: 14
-        text: userName + (general ? (" (" + Lua.tr(general) + ")") : "")
-          + ' <font color="grey">[' + time + "]</font>"
+        anchors.leftMargin: 8
+        anchors.rightMargin: 8
+
+        TitleItem {
+          id: chatTitle
+          anchors.left: parent.left
+          anchors.verticalCenter: parent.verticalCenter
+          width: Math.min(implicitWidth, chatHeader.availableWidth * 0.45)
+          visible: !Config.hideAllTitles && userTitle !== "" && width > 0
+          title: userTitle ? "【" + userTitle + "】" : ""
+          style: userTitleStyle
+        }
+
+        Text {
+          id: unameLbl
+          color: Config.surfaceVarTextColor
+          anchors.left: chatTitle.visible ? chatTitle.right : parent.left
+          anchors.leftMargin: chatTitle.visible ? 6 : 0
+          anchors.verticalCenter: parent.verticalCenter
+          width: Math.max(0, chatHeader.width - (chatTitle.visible ? chatTitle.width + 6 : 0))
+          font.family: Config.fontBody
+          font.pixelSize: Config.uiFontSize(12)
+          font.weight: Font.Medium
+          textFormat: Text.StyledText
+          wrapMode: Text.NoWrap
+          elide: Text.ElideRight
+          text: userName + (general ? (" (" + Lua.tr(general) + ")") : "")
+            + ' <font color="#8A857A">' + time + "</font>"
+        }
       }
 
       Text {
@@ -141,20 +184,20 @@ Rectangle {
         anchors.right: isSelf ? avatarPic.left : undefined
         anchors.leftMargin: 8
         anchors.rightMargin: 8
-        anchors.top: unameLbl.bottom
+        anchors.top: chatHeader.bottom
         anchors.topMargin: 3
         width: Math.max(1, parent.width - avatarPic.width - 16)
         horizontalAlignment: isSelf ? Text.AlignRight : Text.AlignLeft
         color: Config.inkColor
         text: msg
         wrapMode: Text.Wrap
-        font.family: Config.libianName
-        font.pixelSize: 16
+        font.family: Config.fontBody
+        font.pixelSize: Config.uiFontSize(13)
         lineHeight: 1.35
       }
 
       W.TapHandler {
-        onTapped: chatLogBox.currentIndex = index;
+        onTapped: chatLogBox.currentIndex = index
       }
     }
   }
@@ -173,150 +216,221 @@ Rectangle {
         anchors.margins: 10
         chatHistory: true
         delegate: avatarDelegate
-        //font.pixelSize: 14
       }
     }
 
-    GridView {
-      id: emojiSelector
+    Rectangle {
+      visible: root.openPanel === "emoji"
       Layout.fillWidth: true
-      Layout.preferredHeight: 120
-      cellHeight: 48
-      cellWidth: 48
-      model: 59
-      visible: false
-      clip: true
-      delegate: ItemDelegate {
-        Image {
-          height: 32; width: 32
-          anchors.centerIn: parent
-          source: AppPath + "/image/emoji/" + index
-        }
-        onClicked: chatEdit.insert(chatEdit.cursorPosition,
-                                   "{emoji" + index + "}");
-      }
-    }
+      Layout.preferredHeight: 124
+      color: Config.surface2Color
 
-    ListView {
-      id: soundSelector
-      Layout.fillWidth: true
-      Layout.preferredHeight: 180
-      visible: false
-      clip: true
-      ScrollBar.vertical: ScrollBar {}
-      model: ListModel {
-        id: skills
-      }
-      property int soundIdx: 0
-
-      onVisibleChanged: {
-        if (soundSelector.visible) {
-          loadSkills();
-          soundSelector.contentY = soundIdx; // restore the last position
-        } else {
-          soundIdx = soundSelector.contentY;
-          skills.clear();
-        }
+      Rectangle {
+        anchors.top: parent.top
+        width: parent.width
+        height: 1
+        color: Config.outlineVariantColor
       }
 
-      delegate: ItemDelegate {
-        width: soundSelector.width
-        height: 30
-        text: {
-          const isWinOrDeathAudio = name.startsWith("~") || name.startsWith("!");
-          let ret = name;
+      GridView {
+        id: emojiSelector
+        anchors.fill: parent
+        anchors.margins: 6
+        cellHeight: 40
+        cellWidth: 40
+        model: 59
+        clip: true
+        ScrollBar.vertical: W.CommonScrollBar {}
 
-          if (!isWinOrDeathAudio) {
-            ret = `$${name}${specific ? '_' + general : ""}${idx ? idx.toString() : ""}`;
+        delegate: ItemDelegate {
+          id: emDel
+          required property int index
+          width: 38
+          height: 38
+          leftPadding: 3
+          rightPadding: 3
+          topPadding: 3
+          bottomPadding: 3
+          background: Rectangle {
+            radius: 6
+            color: emDel.hovered ? Config.primaryContainerColor : "transparent"
           }
+          contentItem: Image {
+            fillMode: Image.PreserveAspectFit
+            source: AppPath + "/image/emoji/" + emDel.index
+          }
+          onClicked: {
+            chatEdit.insert(chatEdit.cursorPosition, "{emoji" + emDel.index + "}");
+            chatEdit.forceActiveFocus();
+          }
+        }
+      }
+    }
 
-          return Lua.tr(ret);
+    Rectangle {
+      visible: root.openPanel === "sound"
+      Layout.fillWidth: true
+      Layout.preferredHeight: 176
+      color: Config.surface2Color
+
+      Rectangle {
+        anchors.top: parent.top
+        width: parent.width
+        height: 1
+        color: Config.outlineVariantColor
+      }
+
+      ListView {
+        id: soundSelector
+        anchors.fill: parent
+        anchors.margins: 4
+        clip: true
+        ScrollBar.vertical: W.CommonScrollBar {}
+        model: ListModel { id: skills }
+        property int soundIdx: 0
+
+        onVisibleChanged: {
+          if (soundSelector.visible) {
+            root.loadSkills();
+            soundSelector.contentY = soundIdx;
+          } else {
+            soundIdx = soundSelector.contentY;
+            skills.clear();
+          }
         }
 
-        onClicked: {
-          opTimer.start();
-          const general = Lua.selfPlayer.general;
-          if ( name === "fastchat_m" ) {
-            if (general !== "") {
-              const data = Ltk.getGeneralDetail(general);
-              const gender = data.gender;
-              if (gender !== 1) {
-                name = "fastchat_f";
+        delegate: ItemDelegate {
+          id: sndDel
+          width: soundSelector.width
+          height: 30
+          contentItem: Text {
+            text: {
+              const isWinOrDeathAudio = name.startsWith("~") || name.startsWith("!");
+              let ret = name;
+              if (!isWinOrDeathAudio) {
+                ret = `$${name}${specific ? '_' + general : ""}${idx ? idx.toString() : ""}`;
               }
+              return Lua.tr(ret);
             }
+            color: Config.surfaceTextColor
+            font.family: Config.fontBody
+            font.pixelSize: Config.uiFontSize(13)
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
           }
-          ClientInstance.notifyServer(
-            "Chat",
-            {
-              type: isLobby ? 1 : 2,
-              msg: (name.startsWith("~") || name.startsWith("!")) ?
-                "$" + name :
-                "$" + name + ":" + (idx ? idx.toString() : "") + (specific ? ":" + general : "")
+          background: Rectangle {
+            radius: 6
+            color: sndDel.hovered ? Config.primaryContainerColor : "transparent"
+          }
+          onClicked: {
+            opTimer.start();
+            const curGeneral = Lua.selfPlayer ? Lua.selfPlayer.general : "";
+            let sendName = name;
+            if (sendName === "fastchat_m" && curGeneral !== "") {
+              const data = Ltk.getGeneralDetail(curGeneral);
+              if (data.gender !== 1) sendName = "fastchat_f";
             }
-          );
-          soundSelector.visible = false;
+            ClientInstance.notifyServer("Chat", {
+              type: root.isLobby ? 1 : 2,
+              msg: (sendName.startsWith("~") || sendName.startsWith("!"))
+                ? ("$" + sendName)
+                : ("$" + sendName + ":" + (idx ? idx.toString() : "") + (specific ? ":" + general : ""))
+            });
+            root.openPanel = "";
+          }
         }
       }
+    }
+
+    Rectangle {
+      visible: !Config.replaying
+      Layout.fillWidth: true
+      height: 1
+      color: Config.outlineVariantColor
     }
 
     RowLayout {
       id: inputPanel
       visible: !Config.replaying
+      Layout.fillWidth: true
+      Layout.preferredHeight: Config.touchUi ? Config.touchHeight + 12 : 50
+      Layout.leftMargin: 8
+      Layout.rightMargin: 10
+      spacing: 5
 
-      TextField {
+      W.MIconButton {
+        id: soundBtn
+        visible: !root.isLobby
+        small: true
+        iconName: "volume"
+        active: soundSelector.visible
+        enabled: !opTimer.running
+        onClicked: {
+          root.openPanel = root.openPanel === "sound" ? "" : "sound";
+        }
+      }
+
+      W.MIconButton {
+        id: emojiBtn
+        small: true
+        iconName: "smile"
+        active: emojiSelector.visible
+        onClicked: {
+          root.openPanel = root.openPanel === "emoji" ? "" : "emoji";
+        }
+      }
+
+      Basic.TextField {
         id: chatEdit
         Layout.fillWidth: true
-        Layout.preferredHeight: 48
-        // color: "#040403"
-        // radius: 3
-        // border.width: 1
-        // border.color: Config.lineColor
-
-        // color: "white"
-        clip: true
-        font.pixelSize: 14
+        Layout.preferredHeight: Config.touchUi ? Config.touchHeight : 34
+        leftPadding: 10
+        rightPadding: 10
+        topPadding: 0
+        bottomPadding: 0
+        verticalAlignment: TextInput.AlignVCenter
+        color: Config.surfaceTextColor
+        placeholderTextColor: Config.surfaceFaintTextColor
+        selectionColor: Config.primaryContainerColor
+        selectedTextColor: Config.primaryContainerTextColor
+        placeholderText: "说点什么…"
+        font.family: Config.fontBody
+        font.pixelSize: Config.uiFontSize(13)
         maximumLength: 300
+        selectByMouse: true
+        onAccepted: root.sendCurrentMessage()
 
-        onAccepted: {
-          if (text != "") {
-            ClientInstance.notifyServer(
-              "Chat",
-              {
-                type: isLobby ? 1 : 2,
-                msg: text
-              }
-            );
-            text = "";
+        background: Rectangle {
+          radius: 8
+          color: Config.surface2Color
+          border.width: chatEdit.activeFocus ? 1 : 0
+          border.color: Config.primaryColor
+        }
+      }
+
+      AbstractButton {
+        id: sendBtn
+        Layout.preferredWidth: Config.touchUi ? Config.touchHeight : 32
+        Layout.preferredHeight: Layout.preferredWidth
+        hoverEnabled: true
+        enabled: !opTimer.running && chatEdit.text.trim().length > 0
+        onClicked: root.sendCurrentMessage()
+
+        contentItem: Item {
+          W.UiIcon {
+            anchors.centerIn: parent
+            name: "send"
+            size: Config.touchUi ? 20 : 14
+            iconColor: sendBtn.enabled ? Config.primaryTextColor : Config.surfaceVarTextColor
           }
         }
-      }
 
-      MetroButton {
-        id: soundBtn
-        text: "🗨️"
-        visible: !isLobby
-        enabled: !opTimer.running;
-        onClicked: {
-          emojiSelector.visible = false;
-          soundSelector.visible = !soundSelector.visible;
-        }
-      }
-
-      MetroButton {
-        id: emojiBtn
-        text: "😃"
-        onClicked: {
-          soundSelector.visible = false;
-          emojiSelector.visible = !emojiSelector.visible;
-        }
-      }
-
-      MetroButton {
-        text: "✔️"
-        enabled: !opTimer.running;
-        onClicked: {
-          opTimer.start();
-          chatEdit.accepted();
+        background: Rectangle {
+          radius: height / 2
+          color: !sendBtn.enabled ? Config.disabledBgColor
+               : (sendBtn.down ? Config.primaryPressColor
+                  : (sendBtn.hovered ? Config.primaryHoverColor : Config.primaryColor))
+          Behavior on color { ColorAnimation { duration: 110 } }
         }
       }
     }
@@ -326,4 +440,3 @@ Rectangle {
     loadSkills();
   }
 }
-

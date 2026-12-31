@@ -1,652 +1,350 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
 import Fk
+import Fk.Widgets as W
 import LunarLtk
 
-Flickable {
+Item {
   id: root
-  height: parent.height - 32
-  width: parent.width - 32
-  x: 8
-  y: 8
-  //anchors.fill: parent
-  //anchors.margins: 8
-  clip: true
-  contentWidth: layout.width
-  contentHeight: layout.height
-  ScrollBar.vertical: ScrollBar {}
-  // ScrollBar.horizontal: ScrollBar {}
+  anchors.fill: parent
 
   signal finished(var data)
 
-  ColumnLayout {
-    id: layout
-    anchors.top: parent.top
+  property var selectedKingdoms: []
+  property var selectedMaxHps: []
+  property var selectedHps: []
+  property var selectedGenders: []
+  property var selectedEnabledStates: []
+  property var selectedSkinStates: []
 
-    Item { Layout.fillHeight: true }
+  property var allKingdoms: []
+  property var allMaxHps: []
+  property var allHps: []
+  property var allEnabledStates: []
+  readonly property var allGenders: ["male", "female", "bigender", "agender"]
+  readonly property var allSkinStates: [Lua.tr("Available"), Lua.tr("Unavailable")]
 
-    // extension, package, kingdom, subkingdom, hp,
-    // maxHp, mainMaxHpAdjustedValue, deputyMaxHpAdjustedValue,
-    // gender, shield, hidden, skill, companions
+  function toggleInArray(arr, val) {
+    const next = arr.slice();
+    const idx = next.indexOf(val);
+    if (idx >= 0) next.splice(idx, 1);
+    else next.push(val);
+    return next;
+  }
 
-    //GridLayout {
-    //columns: 2
+  component ExpandFilterGroup: ColumnLayout {
+    id: grp
+    property string title: ""
+    property var options: []
+    property var selectedList: []
+    property bool translateOption: false
+    property bool expanded: selectedList.length > 0
 
-    GridLayout {
-      columns: 4
+    signal toggledOption(string optDisplay)
 
-      // name
+    Layout.fillWidth: true
+    spacing: 6
+
+    Rectangle {
+      Layout.fillWidth: true
+      Layout.preferredHeight: 36
+      radius: 8
+      color: grpHover.hovered ? Config.surface2Color : "transparent"
+
+      HoverHandler { id: grpHover }
+      W.TapHandler { onTapped: grp.expanded = !grp.expanded }
+
       RowLayout {
+        anchors.fill: parent
+        anchors.leftMargin: 8
         anchors.rightMargin: 8
         spacing: 8
-        Text {
-          color: Config.inkColor
-          text: Lua.tr("Name")
-          font.bold: true
-          font.pixelSize: Config.uiFontSize(14)
+
+        Rectangle {
+          width: 16
+          height: 16
+          radius: 4
+          color: grp.selectedList.length > 0 ? Config.primaryColor : Config.surfaceColor
+          border.width: 1
+          border.color: grp.selectedList.length > 0 ? Config.primaryColor : Config.outlineColor
+
+          W.UiIcon {
+            visible: grp.selectedList.length > 0
+            anchors.centerIn: parent
+            name: grp.selectedList.length === grp.options.length ? "check" : "minus"
+            size: 11
+            strokeWidth: 2.6
+            iconColor: Config.primaryTextColor
+          }
         }
-        TextField {
-          id: name
-          maximumLength: 64
-          font.pixelSize: Config.uiFontSize(18)
-          Layout.rightMargin: 16
-          Layout.fillWidth: true
-          text: Config.preferredFilter.name
+
+        Text {
+          text: grp.title
+          color: Config.surfaceTextColor
+          font.family: Config.fontBody
+          font.pixelSize: Config.uiFontSize(13)
+          font.weight: Font.Medium
+        }
+
+        W.MTag {
+          visible: grp.selectedList.length > 0
+          tone: "gold"
+          mono: true
+          text: String(grp.selectedList.length)
+        }
+
+        Item { Layout.fillWidth: true }
+
+        W.UiIcon {
+          name: grp.expanded ? "minus" : "plus"
+          size: 14
+          iconColor: Config.surfaceFaintTextColor
         }
       }
 
-      // title
-      RowLayout {
-        anchors.rightMargin: 8
-        spacing: 8
-        Text {
-          color: Config.inkColor
-          text: Lua.tr("Title")
-          font.bold: true
-          font.pixelSize: Config.uiFontSize(14)
-        }
-        TextField {
-          id: title
-          maximumLength: 64
-          font.pixelSize: Config.uiFontSize(18)
-          Layout.rightMargin: 16
-          Layout.fillWidth: true
-          text: Config.preferredFilter.id
-        }
-      }
-
-      // headnote
-      RowLayout {
-        anchors.rightMargin: 8
-        spacing: 8
-        Text {
-          color: Config.inkColor
-          text: Lua.tr("Headnote")
-          font.bold: true
-          font.pixelSize: Config.uiFontSize(14)
-        }
-        TextField {
-          id: headnote
-          maximumLength: 64
-          font.pixelSize: Config.uiFontSize(18)
-          Layout.rightMargin: 16
-          Layout.fillWidth: true
-          text: Config.preferredFilter.id
-        }
-      }
-
-      // endnote
-      RowLayout {
-        anchors.rightMargin: 8
-        spacing: 8
-        Text {
-          color: Config.inkColor
-          text: Lua.tr("Endnote")
-          font.bold: true
-          font.pixelSize: Config.uiFontSize(14)
-        }
-        TextField {
-          id: endnote
-          maximumLength: 64
-          font.pixelSize: Config.uiFontSize(18)
-          Layout.rightMargin: 16
-          Layout.fillWidth: true
-          text: Config.preferredFilter.id
-        }
+      Rectangle {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: 1
+        color: Config.outlineVariantColor
       }
     }
 
-    // kingdom
-    Column {
-      id: kingdomColumn
-      property bool kingdomShown: false
-      ButtonGroup {
-        id: childKingdom
-        exclusive: false
-        checkState: parentKingdomBox.checkState
-      }
+    Flow {
+      visible: grp.expanded
+      Layout.fillWidth: true
+      Layout.leftMargin: 8
+      Layout.bottomMargin: 6
+      spacing: 6
 
-      RowLayout {
-        spacing: 8
-        height: kingdomColumn.kingdomShown ? 32 : 36
-        CheckBox {
-          id: parentKingdomBox
-          text: Lua.tr("Kingdom")
-          font.bold: true
-          checkState: childKingdom.checkState
-          Layout.minimumWidth: 100
-        }
-        ToolButton {
-          text: (kingdomColumn.kingdomShown ? "➖" : "➕")
-          onClicked: {
-            kingdomColumn.kingdomShown = !kingdomColumn.kingdomShown
-          }
-          background: Rectangle {
-            color: Config.selectedColor
-            implicitWidth: 20
-            implicitHeight: 20
-
-            visible: parent.down || parent.checked || parent.highlighted || parent.visualFocus
-              || (parent.enabled && parent.hovered)
-          }
+      Repeater {
+        model: grp.options
+        delegate: W.MChip {
+          required property var modelData
+          readonly property string displayVal: grp.translateOption ? Lua.tr(String(modelData)) : String(modelData)
+          text: displayVal
+          checked: grp.selectedList.includes(displayVal)
+          onClicked: grp.toggledOption(displayVal)
         }
       }
-
-      GridLayout {
-        columns: 10
-        height: parent.kingdomShown ? kingdomStates.contentHeight : 0
-        visible: parent.kingdomShown
-
-        Repeater {
-          id: kingdomStates
-
-          CheckBox {
-            text: Lua.tr(modelData)
-            leftPadding: indicator.width
-            ButtonGroup.group: childKingdom
-          }
-        }
-      }
-    }
-
-    // maxHp
-    Column {
-      id: maxHpColumn
-      property bool maxHpShown: false
-      ButtonGroup {
-        id: childMaxHp
-        exclusive: false
-        checkState: parentMaxHpBox.checkState
-      }
-
-      RowLayout {
-        spacing: 8
-        height: maxHpColumn.maxHpShown ? 32 : 36
-        CheckBox {
-          id: parentMaxHpBox
-          text: Lua.tr("MaxHp")
-          font.bold: true
-          checkState: childMaxHp.checkState
-          Layout.minimumWidth: 100
-        }
-        ToolButton {
-          text: (maxHpColumn.maxHpShown ? "➖" : "➕")
-          onClicked: {
-            maxHpColumn.maxHpShown = !maxHpColumn.maxHpShown
-          }
-          background: Rectangle {
-            color: Config.selectedColor
-            implicitWidth: 20
-            implicitHeight: 20
-
-            visible: parent.down || parent.checked || parent.highlighted || parent.visualFocus
-              || (parent.enabled && parent.hovered)
-          }
-        }
-      }
-
-      GridLayout {
-        columns: 10
-        height: parent.maxHpShown ? maxHpStates.contentHeigh : 0
-        visible: parent.maxHpShown
-
-        Repeater {
-          id: maxHpStates
-
-          CheckBox {
-            text: modelData
-            leftPadding: indicator.width
-            ButtonGroup.group: childMaxHp
-          }
-        }
-      }
-    }
-
-    // hp
-    Column {
-      id: hpColumn
-      property bool hpShown: false
-      ButtonGroup {
-        id: childHp
-        exclusive: false
-        checkState: parentHpBox.checkState
-      }
-
-      RowLayout {
-        spacing: 8
-        height: hpColumn.hpShown ? 32 : 36
-        CheckBox {
-          id: parentHpBox
-          text: Lua.tr("Hp")
-          font.bold: true
-          checkState: childHp.checkState
-          Layout.minimumWidth: 100
-        }
-        ToolButton {
-          text: (hpColumn.hpShown ? "➖" : "➕")
-          onClicked: {
-            hpColumn.hpShown = !hpColumn.hpShown
-          }
-          background: Rectangle {
-            color: Config.selectedColor
-            implicitWidth: 20
-            implicitHeight: 20
-
-            visible: parent.down || parent.checked || parent.highlighted || parent.visualFocus
-              || (parent.enabled && parent.hovered)
-          }
-        }
-      }
-
-      GridLayout {
-        columns: 10
-        height: parent.hpShown ? hpStates.contentHeigh : 0
-        visible: parent.hpShown
-
-        Repeater {
-          id: hpStates
-
-          CheckBox {
-            text: modelData
-            leftPadding: indicator.width
-            ButtonGroup.group: childHp
-          }
-        }
-      }
-    }
-
-    // gender
-    Column {
-      id: genderColumn
-      property bool genderShown: false
-      ButtonGroup {
-        id: childGender
-        exclusive: false
-        checkState: parentGenderBox.checkState
-      }
-
-      RowLayout {
-        spacing: 8
-        height: genderColumn.genderShown ? 32 : 36
-        CheckBox {
-          id: parentGenderBox
-          text: Lua.tr("Gender")
-          font.bold: true
-          checkState: childGender.checkState
-          Layout.minimumWidth: 100
-        }
-        ToolButton {
-          text: (genderColumn.genderShown ? "➖" : "➕")
-          onClicked: {
-            genderColumn.genderShown = !genderColumn.genderShown
-          }
-          background: Rectangle {
-            color: Config.selectedColor
-            implicitWidth: 20
-            implicitHeight: 20
-
-            visible: parent.down || parent.checked || parent.highlighted || parent.visualFocus
-              || (parent.enabled && parent.hovered)
-          }
-        }
-      }
-
-      GridLayout {
-        columns: 6
-        height: parent.genderShown ? gendersStates.contentHeigh : 0
-        visible: parent.genderShown
-
-        Repeater {
-          id: gendersStates
-          model: ["male", "female", "bigender", "agender"]
-
-          CheckBox {
-            text: Lua.tr(modelData)
-            leftPadding: indicator.width
-            ButtonGroup.group: childGender
-          }
-        }
-      }
-    }
-
-    // enabledStatus
-    Column {
-      id: enabledColumn
-      property bool enabledShown: false
-      ButtonGroup {
-        id: childEnabled
-        exclusive: false
-        checkState: parentEnabledBox.checkState
-      }
-
-      RowLayout {
-        spacing: 8
-        height: enabledColumn.enabledShown ? 32 : 36
-        CheckBox {
-          id: parentEnabledBox
-          text: Lua.tr("Enabled Status")
-          font.bold: true
-          checkState: childEnabled.checkState
-          Layout.minimumWidth: 100
-        }
-        ToolButton {
-          text: (enabledColumn.enabledShown ? "➖" : "➕")
-          onClicked: {
-            enabledColumn.enabledShown = !enabledColumn.enabledShown
-          }
-          background: Rectangle {
-            color: Config.selectedColor
-            implicitWidth: 20
-            implicitHeight: 20
-
-            visible: parent.down || parent.checked || parent.highlighted || parent.visualFocus
-              || (parent.enabled && parent.hovered)
-          }
-        }
-      }
-
-      GridLayout {
-        columns: 6
-        height: parent.enabledShown ? enabledStates.contentHeigh : 0
-        visible: parent.enabledShown
-
-        Repeater {
-          id: enabledStates
-
-          CheckBox {
-            text: modelData
-            leftPadding: indicator.width
-            ButtonGroup.group: childEnabled
-          }
-        }
-      }
-    }
-
-    // skinStatus
-    Column {
-      id: skinColumn
-      property bool skinShown: false
-      ButtonGroup {
-        id: childSkin
-        exclusive: false
-        checkState: parentSkinBox.checkState
-      }
-
-      RowLayout {
-        spacing: 8
-        height: skinColumn.skinShown ? 32 : 36
-        CheckBox {
-          id: parentSkinBox
-          text: Lua.tr("Skin Status")
-          font.bold: true
-          checkState: childSkin.checkState
-          Layout.minimumWidth: 100
-        }
-        ToolButton {
-          text: (skinColumn.skinShown ? "➖" : "➕")
-          onClicked: {
-            skinColumn.skinShown = !skinColumn.skinShown
-          }
-          background: Rectangle {
-            color: Config.selectedColor
-            implicitWidth: 20
-            implicitHeight: 20
-
-            visible: parent.down || parent.checked || parent.highlighted || parent.visualFocus
-              || (parent.enabled && parent.hovered)
-          }
-        }
-      }
-
-      GridLayout {
-        columns: 6
-        height: parent.skinShown ? skinStates.contentHeigh : 0
-        visible: parent.skinShown
-
-        Repeater {
-          id: skinStates
-
-          CheckBox {
-            text: modelData
-            leftPadding: indicator.width
-            ButtonGroup.group: childSkin
-          }
-        }
-      }
-    }
-
-    GridLayout {
-      anchors.topMargin: 8
-      columns: 2
-
-      // skillName
-      RowLayout {
-        anchors.rightMargin: 8
-        spacing: 16
-        Text {
-          color: Config.inkColor
-          text: Lua.tr("Skill Name")
-          font.bold: true
-          font.pixelSize: Config.uiFontSize(14)
-        }
-        TextField {
-          id: skillName
-          maximumLength: 64
-          font.pixelSize: Config.uiFontSize(18)
-          Layout.rightMargin: 16
-          Layout.fillWidth: true
-          text: Config.preferredFilter.name
-        }
-      }
-
-      // skillDesc
-      RowLayout {
-        anchors.rightMargin: 8
-        spacing: 16
-        Text {
-          color: Config.inkColor
-          text: Lua.tr("Skill Description")
-          font.bold: true
-          font.pixelSize: Config.uiFontSize(14)
-        }
-        TextField {
-          id: skillDesc
-          maximumLength: 64
-          font.pixelSize: Config.uiFontSize(18)
-          Layout.rightMargin: 16
-          Layout.fillWidth: true
-          text: Config.preferredFilter.id
-        }
-      }
-    }
-    // information
-    GridLayout {
-      columns: 4
-
-      // designer
-      RowLayout {
-        anchors.rightMargin: 8
-        spacing: 8
-        Text {
-          color: Config.inkColor
-          text: Lua.tr("Designer")
-          font.bold: true
-          font.pixelSize: Config.uiFontSize(14)
-        }
-        TextField {
-          id: designer
-          maximumLength: 64
-          font.pixelSize: Config.uiFontSize(18)
-          Layout.rightMargin: 16
-          Layout.fillWidth: true
-          text: Config.preferredFilter.name
-        }
-      }
-
-      // voice actor
-      RowLayout {
-        anchors.rightMargin: 8
-        spacing: 8
-        Text {
-          color: Config.inkColor
-          text: Lua.tr("Voice Actor")
-          font.bold: true
-          font.pixelSize: Config.uiFontSize(14)
-        }
-        TextField {
-          id: voiceActor
-          maximumLength: 64
-          font.pixelSize: Config.uiFontSize(18)
-          Layout.rightMargin: 16
-          Layout.fillWidth: true
-          text: Config.preferredFilter.name
-        }
-      }
-
-      // illustrator
-      RowLayout {
-        anchors.rightMargin: 8
-        spacing: 8
-        Text {
-          color: Config.inkColor
-          text: Lua.tr("Illustrator")
-          font.bold: true
-          font.pixelSize: Config.uiFontSize(14)
-        }
-        TextField {
-          id: illustrator
-          maximumLength: 64
-          font.pixelSize: Config.uiFontSize(18)
-          Layout.rightMargin: 16
-          Layout.fillWidth: true
-          text: Config.preferredFilter.name
-        }
-      }
-
-      // audioText
-      RowLayout {
-        anchors.rightMargin: 8
-        spacing: 8
-        Text {
-          color: Config.inkColor
-          text: Lua.tr("Audio Text")
-          font.bold: true
-          font.pixelSize: Config.uiFontSize(14)
-        }
-        TextField {
-          id: audioText
-          maximumLength: 64
-          font.pixelSize: Config.uiFontSize(18)
-          Layout.rightMargin: 16
-          Layout.fillWidth: true
-          text: Config.preferredFilter.id
-        }
-      }
-    }
-
-    RowLayout {
-      Layout.alignment: Qt.AlignRight
-      anchors.rightMargin: 8
-      // spacing: 64
-      // Layout.fillWidth: true
-
-      Button {
-        text: Lua.tr("Clear")
-        onClicked: {
-          root.finished(false);
-        }
-      }
-
-      Button {
-        text: Lua.tr("OK")
-        onClicked: {
-          root.finished(output());
-        }
-      }
-    }
-
-    Component.onCompleted: {
-      const properties = Ltk.getAllProperties();
-      kingdomStates.model = properties.kingdoms;
-      maxHpStates.model = properties.maxHps;
-      hpStates.model = properties.hps;
-      //shieldStates.model = properties.shields;
-      enabledStates.model = properties.enabledStates;
-      skinStates.model = [Lua.tr("Available"), Lua.tr("Unavailable")];
     }
   }
 
-  function getCheck(box, states) {
-    let ret = [];
-    if (box.checkState === Qt.PartiallyChecked) {
-      for (let index = 0; index < states.count; index++) {
-        var tCheckBox = states.itemAt(index)
-        if (tCheckBox.checked) {ret.push(tCheckBox.text)}
+  ColumnLayout {
+    anchors.fill: parent
+    spacing: 0
+
+    Flickable {
+      id: bodyFlick
+      Layout.fillWidth: true
+      Layout.fillHeight: true
+      contentWidth: width
+      contentHeight: bodyCol.implicitHeight + 24
+      clip: true
+      ScrollBar.vertical: W.CommonScrollBar {}
+
+      ColumnLayout {
+        id: bodyCol
+        x: 18
+        y: 12
+        width: bodyFlick.width - 36
+        spacing: 14
+
+        // Top 2x2 Grid: Name / Title / Headnote / Endnote
+        GridLayout {
+          Layout.fillWidth: true
+          columns: 2
+          columnSpacing: 10
+          rowSpacing: 8
+
+          ColumnLayout {
+            Layout.fillWidth: true; spacing: 3
+            Text { text: Lua.tr("Name"); color: Config.surfaceVarTextColor; font.family: Config.fontBody; font.pixelSize: Config.uiFontSize(12) }
+            W.MTextField { id: name; small: true; Layout.fillWidth: true; maximumLength: 64; clearable: true; placeholderText: "如：曹操" }
+          }
+
+          ColumnLayout {
+            Layout.fillWidth: true; spacing: 3
+            Text { text: Lua.tr("Title"); color: Config.surfaceVarTextColor; font.family: Config.fontBody; font.pixelSize: Config.uiFontSize(12) }
+            W.MTextField { id: title; small: true; Layout.fillWidth: true; maximumLength: 64; clearable: true; placeholderText: "如：魏武帝" }
+          }
+
+          ColumnLayout {
+            Layout.fillWidth: true; spacing: 3
+            Text { text: Lua.tr("Headnote"); color: Config.surfaceVarTextColor; font.family: Config.fontBody; font.pixelSize: Config.uiFontSize(12) }
+            W.MTextField { id: headnote; small: true; Layout.fillWidth: true; maximumLength: 64; clearable: true; placeholderText: "顶注关键字" }
+          }
+
+          ColumnLayout {
+            Layout.fillWidth: true; spacing: 3
+            Text { text: Lua.tr("Endnote"); color: Config.surfaceVarTextColor; font.family: Config.fontBody; font.pixelSize: Config.uiFontSize(12) }
+            W.MTextField { id: endnote; small: true; Layout.fillWidth: true; maximumLength: 64; clearable: true; placeholderText: "尾注关键字" }
+          }
+        }
+
+        // Expandable Attribute Chips
+        ColumnLayout {
+          Layout.fillWidth: true
+          spacing: 2
+
+          ExpandFilterGroup {
+            title: Lua.tr("Kingdom")
+            options: root.allKingdoms
+            translateOption: true
+            selectedList: root.selectedKingdoms
+            onToggledOption: opt => root.selectedKingdoms = root.toggleInArray(root.selectedKingdoms, opt)
+          }
+
+          ExpandFilterGroup {
+            title: Lua.tr("MaxHp")
+            options: root.allMaxHps
+            selectedList: root.selectedMaxHps
+            onToggledOption: opt => root.selectedMaxHps = root.toggleInArray(root.selectedMaxHps, opt)
+          }
+
+          ExpandFilterGroup {
+            title: Lua.tr("Hp")
+            options: root.allHps
+            selectedList: root.selectedHps
+            onToggledOption: opt => root.selectedHps = root.toggleInArray(root.selectedHps, opt)
+          }
+
+          ExpandFilterGroup {
+            title: Lua.tr("Gender")
+            options: root.allGenders
+            translateOption: true
+            selectedList: root.selectedGenders
+            onToggledOption: opt => root.selectedGenders = root.toggleInArray(root.selectedGenders, opt)
+          }
+
+          ExpandFilterGroup {
+            title: Lua.tr("Enabled Status")
+            options: root.allEnabledStates
+            selectedList: root.selectedEnabledStates
+            onToggledOption: opt => root.selectedEnabledStates = root.toggleInArray(root.selectedEnabledStates, opt)
+          }
+
+          ExpandFilterGroup {
+            title: Lua.tr("Skin Status")
+            options: root.allSkinStates
+            selectedList: root.selectedSkinStates
+            onToggledOption: opt => root.selectedSkinStates = root.toggleInArray(root.selectedSkinStates, opt)
+          }
+        }
+
+        // Bottom 3x2 Grid: Skill & Credits
+        GridLayout {
+          Layout.fillWidth: true
+          columns: 2
+          columnSpacing: 10
+          rowSpacing: 8
+
+          ColumnLayout {
+            Layout.fillWidth: true; spacing: 3
+            Text { text: Lua.tr("Skill Name"); color: Config.surfaceVarTextColor; font.family: Config.fontBody; font.pixelSize: Config.uiFontSize(12) }
+            W.MTextField { id: skillName; small: true; Layout.fillWidth: true; maximumLength: 64; clearable: true; placeholderText: "按技能名搜索" }
+          }
+
+          ColumnLayout {
+            Layout.fillWidth: true; spacing: 3
+            Text { text: Lua.tr("Skill Description"); color: Config.surfaceVarTextColor; font.family: Config.fontBody; font.pixelSize: Config.uiFontSize(12) }
+            W.MTextField { id: skillDesc; small: true; Layout.fillWidth: true; maximumLength: 64; clearable: true; placeholderText: "按描述关键字搜索" }
+          }
+
+          ColumnLayout {
+            Layout.fillWidth: true; spacing: 3
+            Text { text: Lua.tr("Designer"); color: Config.surfaceVarTextColor; font.family: Config.fontBody; font.pixelSize: Config.uiFontSize(12) }
+            W.MTextField { id: designer; small: true; Layout.fillWidth: true; maximumLength: 64; clearable: true }
+          }
+
+          ColumnLayout {
+            Layout.fillWidth: true; spacing: 3
+            Text { text: Lua.tr("Voice Actor"); color: Config.surfaceVarTextColor; font.family: Config.fontBody; font.pixelSize: Config.uiFontSize(12) }
+            W.MTextField { id: voiceActor; small: true; Layout.fillWidth: true; maximumLength: 64; clearable: true }
+          }
+
+          ColumnLayout {
+            Layout.fillWidth: true; spacing: 3
+            Text { text: Lua.tr("Illustrator"); color: Config.surfaceVarTextColor; font.family: Config.fontBody; font.pixelSize: Config.uiFontSize(12) }
+            W.MTextField { id: illustrator; small: true; Layout.fillWidth: true; maximumLength: 64; clearable: true }
+          }
+
+          ColumnLayout {
+            Layout.fillWidth: true; spacing: 3
+            Text { text: Lua.tr("Audio Text"); color: Config.surfaceVarTextColor; font.family: Config.fontBody; font.pixelSize: Config.uiFontSize(12) }
+            W.MTextField { id: audioText; small: true; Layout.fillWidth: true; maximumLength: 64; clearable: true }
+          }
+        }
       }
     }
-    return ret;
+
+    Rectangle {
+      Layout.fillWidth: true
+      height: 1
+      color: Config.outlineVariantColor
+    }
+
+    Rectangle {
+      Layout.fillWidth: true
+      Layout.preferredHeight: 58
+      color: Config.footerSurfaceColor
+
+      RowLayout {
+        anchors.fill: parent
+        anchors.leftMargin: 18
+        anchors.rightMargin: 18
+        spacing: 8
+
+        Item { Layout.fillWidth: true }
+
+        W.MButton {
+          implicitWidth: 88
+          text: Lua.tr("Clear")
+          onClicked: root.finished(false)
+        }
+
+        W.MButton {
+          variant: "gold"
+          implicitWidth: 96
+          text: Lua.tr("OK")
+          onClicked: root.finished(root.output())
+        }
+      }
+    }
   }
 
   function output() {
-    let f = {};
-    // name
-    f.name = name.text;
-    // title
-    f.title = title.text;
-    // headnote
-    f.headnote = headnote.text;
-    // endnote
-    f.endnote = endnote.text;
-    // kingdom
-    f.kingdoms = getCheck(parentKingdomBox, kingdomStates);
-    // maxHp
-    f.maxHps = getCheck(parentMaxHpBox, maxHpStates);
-    // hp
-    f.hps = getCheck(parentHpBox, hpStates);
-    // shield
-    // f.shield = getCheck(parentShieldBox, shieldStates);
-    // gender
-    f.genders = getCheck(parentGenderBox, gendersStates);
-    // enabledStatus
-    f.enabledStates = getCheck(parentEnabledBox, enabledStates);
-    // skinStatus
-    f.skinStates = getCheck(parentSkinBox, skinStates);
-    // skillName
-    f.skillName = skillName.text;
-    // skillDesc
-    f.skillDesc = skillDesc.text;
-    // designer
-    f.designer = designer.text;
-    // voiceActor
-    f.voiceActor = voiceActor.text;
-    // illustrator
-    f.illustrator = illustrator.text;
-    // audioText
-    f.audioText = audioText.text;
-    return f;
+    return {
+      name: name.text,
+      title: title.text,
+      headnote: headnote.text,
+      endnote: endnote.text,
+      kingdoms: selectedKingdoms.slice(),
+      maxHps: selectedMaxHps.slice(),
+      hps: selectedHps.slice(),
+      genders: selectedGenders.slice(),
+      enabledStates: selectedEnabledStates.slice(),
+      skinStates: selectedSkinStates.slice(),
+      skillName: skillName.text,
+      skillDesc: skillDesc.text,
+      designer: designer.text,
+      voiceActor: voiceActor.text,
+      illustrator: illustrator.text,
+      audioText: audioText.text,
+    };
+  }
+
+  Component.onCompleted: {
+    const properties = Ltk.getAllProperties();
+    allKingdoms = properties.kingdoms || [];
+    allMaxHps = properties.maxHps || [];
+    allHps = properties.hps || [];
+    allEnabledStates = properties.enabledStates || [];
   }
 }

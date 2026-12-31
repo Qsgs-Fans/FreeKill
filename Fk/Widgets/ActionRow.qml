@@ -1,7 +1,8 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
-import Fk
 import QtQuick.Controls
 import QtQuick.Layouts
+import Fk
 
 AbstractButton {
   id: root
@@ -10,71 +11,68 @@ AbstractButton {
   property string subTitle
   property Component suffixComponent: null
   property alias suffixLoader: suffixLoader
-  property real suffixMaximumWidth: width * 0.4
+  property real suffixMaximumWidth: Math.max(160, width * 0.46)
   property alias backgroundColor: bg.color
   property alias borderColor: bg.border.color
-  implicitHeight: Math.max(60, contentItem ? contentItem.implicitHeight : 0)
+
+  hoverEnabled: true
+  implicitHeight: Math.max(48, contentRoot.implicitHeight)
 
   contentItem: Item {
     id: contentRoot
 
-    property real txtPadding: 8
-    property real textWidth: Math.max(20, width - titleLayout.x - txtPadding * 4 - suffixContainer.width)
-    implicitHeight: titleLayout.implicitHeight + txtPadding * 2
+    property real txtPadding: 14
+    property real textWidth: Math.max(40, width - txtPadding * 2 - suffixContainer.width - 14)
+    implicitHeight: titleLayout.implicitHeight + 16
 
     ColumnLayout {
       id: titleLayout
-      x: parent.txtPadding * 2; y: parent.txtPadding
+      anchors.left: parent.left
+      anchors.leftMargin: contentRoot.txtPadding
       anchors.verticalCenter: parent.verticalCenter
-      Label {
+      width: contentRoot.textWidth
+      spacing: 2
+
+      Text {
         text: root.title
-        font {
-          family: root.font.family
-          pixelSize: 18
-        }
-        Layout.preferredWidth: contentRoot.textWidth
-        Layout.preferredHeight: 18
-        opacity: enabled ? 1.0 : 0.3
+        color: root.enabled ? Config.surfaceTextColor : Config.disabledTextColor
+        font.family: Config.fontBody
+        font.pixelSize: Config.uiFontSize(14)
+        font.weight: Font.Medium
+        Layout.fillWidth: true
         horizontalAlignment: Text.AlignLeft
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
       }
 
-      Label {
+      Text {
         text: root.subTitle
         visible: root.subTitle !== ""
-        font {
-          family: root.font.family
-          pixelSize: 16
-        }
-        color: Config.mutedColor
-        opacity: enabled ? 1.0 : 0.3
+        color: root.enabled ? Config.surfaceFaintTextColor : Config.disabledTextColor
+        font.family: Config.fontBody
+        font.pixelSize: Config.uiFontSize(12)
+        Layout.fillWidth: true
         horizontalAlignment: Text.AlignLeft
         verticalAlignment: Text.AlignVCenter
         wrapMode: Text.WordWrap
-        lineHeight: 0.95
-        Layout.preferredWidth: contentRoot.textWidth
-        Layout.preferredHeight: implicitHeight
-        Layout.alignment: Qt.AlignLeft
+        lineHeight: 1.25
       }
     }
 
     Item {
       id: suffixContainer
-
-      property real naturalWidth: suffixLoader.item ? suffixLoader.item.implicitWidth : 0
-
+      property real naturalWidth: suffixLoader.item ? Math.max(42, suffixLoader.item.implicitWidth) : 0
       width: Math.min(naturalWidth, root.suffixMaximumWidth)
+      height: suffixLoader.item ? suffixLoader.item.implicitHeight : 32
       anchors.right: parent.right
-      anchors.rightMargin: parent.txtPadding * 2
+      anchors.rightMargin: contentRoot.txtPadding
       anchors.verticalCenter: parent.verticalCenter
-      height: suffixLoader.height
+
       Loader {
         id: suffixLoader
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
         width: parent.width
-
         sourceComponent: root.suffixComponent
       }
     }
@@ -83,21 +81,15 @@ AbstractButton {
   background: Rectangle {
     id: bg
     implicitHeight: root.implicitHeight
-    //radius: 12
-    color: root.down ? Config.selectedColor : Config.surfaceColor
-    Behavior on color {
-      ColorAnimation {
-        duration: 200
-        easing.type: Easing.OutQuad
-      }
-    }
-    border.color: root.visualFocus ? Config.accentColor : Config.lineColor
-    border.width: root.visualFocus ? 2 : 1
+    radius: 10
+    color: !root.enabled ? Qt.alpha(Config.surface2Color, 0.5)
+         : root.down ? Config.surface2Color
+         : (root.hovered ? (Config.darkMode ? Qt.lighter(Config.surfaceColor, 1.05) : "#FCFBF8") : Config.surfaceColor)
+    border.width: 1
+    border.color: root.visualFocus ? Config.primaryColor : Config.outlineVariantColor
 
-    Rectangle {
-      width: parent.width; height: parent.height
-      x: 2; y: 2; z: -1
-      color: "#3F000000"
+    Behavior on color {
+      ColorAnimation { duration: 120 }
     }
   }
 }

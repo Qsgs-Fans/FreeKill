@@ -254,6 +254,7 @@ BasicItem {
         WButton {
           width: parent.width
           height: 40
+          objectName: "waitingKickObserver"
           text: Lua.tr("Kick From Room")
           title.color: 'snow'
           textFont.pixelSize: 21
@@ -263,9 +264,10 @@ BasicItem {
           border.color: '#800c0c'
           clip: true
           z: panel.z
-          enabled: roomScene.isOwner
+          enabled: roomScene.isOwner && !roomScene.isRoomObserver && root.playerid > 0 && root.playerid !== Self.id
+          visible: enabled
           onClicked: {
-            if (!enabled) return;
+            if (!enabled || !visible || !roomScene.isOwner || roomScene.isRoomObserver) return;
             Cpp.notifyServer("KickPlayer", Math.floor(root.playerid));
             roomScene.sendDanmu(Lua.tr("Player %1 Kicked by %2").arg(root.screenName).arg(Self.screenName));
             roomScene.areaHandler.closeItem()

@@ -26,6 +26,7 @@ local peach = fk.CreateCard{
   name = "peach",
   type = Card.TypeBasic,
   skill = "peach_skill",
+  is_recover_card = true,
 }
 
 local dismantlement = fk.CreateCard{
@@ -89,6 +90,7 @@ local god_salvation = fk.CreateCard{
   name = "god_salvation",
   type = Card.TypeTrick,
   skill = "god_salvation_skill",
+  is_recover_card = true,
   multiple_targets = true,
 }
 

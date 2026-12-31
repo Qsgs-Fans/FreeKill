@@ -15,17 +15,31 @@ W.PageBase {
   objectName: "SkinSetting"
   property var skins: getSkins()
   property var unsolvedSkins: []
-  property var currentDownloadArr: []
-  property bool pause: false
+  readonly property var currentDownloadArr: SkinCache.batchSkins
+  property bool pause: SkinCache.batchPaused
 
-  property var downloadPool: []
-  property int poolIdx: 0
-  property int activeCount: 0
-  property int maxConcurrent: 5
-  property var skinResults: []
+  readonly property var downloadPool: SkinCache.batchPool
+  readonly property int activeCount: SkinCache.batchActiveCount
+  property int maxConcurrent: SkinCache.batchMaxConcurrent
+  readonly property var skinProgress: SkinCache.batchProgress
+  readonly property int completedSkins: SkinCache.batchCompletedSkins
+  property int legacyStallTimeout: SkinCache.legacyStallTimeout
+  property int initialCompletedOffset: 0
+  readonly property int readySkinCount: skins.length - unsolvedSkins.length + Math.max(0, completedSkins - initialCompletedOffset)
 
-  signal downloaded(bool ok, string path)
   signal allFinished()
+
+  onPauseChanged: {
+    if (SkinCache.batchPaused !== pause) SkinCache.batchPaused = pause;
+  }
+
+  onMaxConcurrentChanged: {
+    if (SkinCache.batchMaxConcurrent !== maxConcurrent) SkinCache.batchMaxConcurrent = maxConcurrent;
+  }
+
+  onLegacyStallTimeoutChanged: {
+    if (SkinCache.legacyStallTimeout !== legacyStallTimeout) SkinCache.legacyStallTimeout = legacyStallTimeout;
+  }
 
   ColumnLayout {
     anchors.fill: parent
@@ -41,9 +55,7 @@ W.PageBase {
         font.pixelSize: 30
       }
       Text {
-        text: {
-          return `${root.skins.length - root.unsolvedSkins.length} / ${root.skins.length}`
-        }
+        text: `${root.readySkinCount} / ${root.skins.length}`
         font.bold: true
         color: Config.mutedColor
         font.pixelSize: 30
@@ -64,10 +76,26 @@ W.PageBase {
       border.color: Config.lineColor
       radius: 5
 
-      LogEdit {
-        id: log
+      Item {
         anchors.fill: parent
         anchors.margins: 20
+
+        Text {
+          id: batchProgress
+          visible: root.currentDownloadArr.length > 0
+          text: Lua.tr(root.pause ? "Paused: %1 / %2 skins" : "This batch: %1 / %2 skins")
+            .arg(root.completedSkins).arg(root.currentDownloadArr.length)
+          font.pixelSize: Config.uiFontSize(16)
+          font.bold: true
+          color: Config.accentColor
+        }
+
+        LogEdit {
+          id: log
+          objectName: "skinDownloadLog"
+          anchors.fill: parent
+          anchors.topMargin: batchProgress.visible ? batchProgress.height + 10 : 0
+        }
       }
     }
   }
@@ -80,140 +108,73 @@ W.PageBase {
       rightMargin: 30
     }
     text: Lua.tr(currentDownloadArr.length > 0 ? (root.pause ? "Continue Download" : "Pause Download") : "Start Download")
-    enabled: root.unsolvedSkins.length > 0
+    enabled: currentDownloadArr.length > 0 || root.unsolvedSkins.length > 0
     onClicked: {
       if (currentDownloadArr.length === 0) {
         root.startDownloadArray()
       } else if (root.pause) {
         root.pause = false;
-        root.addLog(Lua.tr("Continue Skin Downloading"))
-        root.pumpDownload();
-        if (root.activeCount === 0 && root.poolIdx >= root.downloadPool.length) {
-          root.allFinished();
-        }
+        root.continueDownload();
       } else root.pause = true;
     }
   }
 
+  // 记录本页日志列表与 SkinCache.batchLogs 之间的起始偏移量
+  property int logOffset: 0
+
   Connections {
-    target: Backend
-    function onAssetsDownloadFinished(ok, path, error) {
-      const doneIdx = downloadPool.findIndex(f => f.dest === path);
-      if (doneIdx < 0 || doneIdx >= poolIdx || downloadPool[doneIdx].finished) return;
-      downloadPool[doneIdx].finished = true;
-      const idx = doneIdx + 1;
-      if (ok) {
-        const spl = path.split("/")
-        root.addLog(`<font color='green'><b>${Lua.tr("Download Success")}[${idx}/${downloadPool.length}]</b></font>: ${Lua.tr(spl[spl.length - 1] ?? path)}  ${spl}`)
-      } else {
-        root.addLog(`<font color='red'><b>${Lua.tr("Download Fail")}[${idx}/${downloadPool.length}]</b>: ${error}`)
+    target: SkinCache
+    function onBatchPausedChanged() {
+      if (root.pause !== SkinCache.batchPaused) root.pause = SkinCache.batchPaused;
+    }
+    function onBatchLogAppended(text) {
+      root.addLog(text);
+    }
+    function onBatchLogUpdated(row, text) {
+      const idx = root.logOffset + row;
+      if (idx >= 0 && idx < log.model.count) {
+        log.model.setProperty(idx, "logText", text);
       }
-      downloaded(ok, path)
+    }
+    function onBatchAllFinished(completed, failed, total) {
+      root.initialCompletedOffset = 0;
+      root.unsolvedSkins = root.getUnsolvedSkins(root.skins);
+      root.allFinished();
     }
   }
 
-  onDownloaded: (ok, path) => {
-    activeCount--;
-    const doneIdx = downloadPool.findIndex(f => f.dest === path);
-    if (doneIdx >= 0 && !ok) {
-      for (const i of downloadPool[doneIdx].skinIndices) skinResults[i] = false;
-    }
-    if (pause) {
-      addLog(Lua.tr("Skin Downloading Paused"));
-      // 暂停期间所有在飞下载都已收尾且池已排空时，也要正常收尾
-      if (activeCount === 0 && poolIdx >= downloadPool.length) {
-        allFinished()
-      }
-      return;
-    }
-    pumpDownload();
-    if (activeCount === 0 && poolIdx >= downloadPool.length) {
-      allFinished()
-    }
+  function checkLegacyStalls(now = Date.now()) {
+    return SkinCache.checkLegacyStalls(now);
   }
 
-  onAllFinished: {
-    const failed = skinResults.filter(r => !r).length;
-    addLog(Lua.tr("All skins downloaded: success: %1; fail: %2; total: %3").arg(currentDownloadArr.length - failed).arg(failed).arg(currentDownloadArr.length));
-    currentDownloadArr = [];
-    pause = false;
-    unsolvedSkins = getUnsolvedSkins(skins);
+  function continueDownload() {
+    SkinCache.continueBatchDownload();
   }
 
   function startDownloadArray() {
-    addLog(Lua.tr("Start Downloading Skins"));
-    currentDownloadArr = [...unsolvedSkins];
-    skinResults = currentDownloadArr.map(() => true);
-    poolIdx = 0;
-    activeCount = 0;
-
-    downloadPool = generateFiles();
-    if (!downloadPool.length) { allFinished(); return; }
-    for (let i = 0; i < Math.min(maxConcurrent, downloadPool.length); i++) {
-      pumpDownload();
-    }
-  }
-
-  function downloadFile(file) {
-    root.addLog(`${Lua.tr("Downloading: ")}${file.path + file.fileName}`);
-    Fs.downloadFileToAssets(file.url, file.dest);
-  }
-
-  function missingFiles(skin) {
-    if (!/^https?:\/\//.test(skin.path)) return [];
-    const dir = Ltk.skinAssetDir(skin);
-    const names = skin.is_skel ? skin.files : [skin.name];
-    return names.filter(name => !Fs.resolveFile(`${Cpp.path}/assets/${dir}${Ltk.encodeSkinPath(name)}`))
-      .map(name => ({
-        path: skin.path,
-        fileName: name,
-        url: Ltk.skinRemoteUrl(skin, name),
-        dest: dir + name
-      }));
-  }
-
-  function generateFiles() {
-    // 多个皮肤共享贴图时，下载器只对同一目标回调一次。
-    const jobs = new Map();
-    currentDownloadArr.forEach((skin, i) => {
-      for (const file of missingFiles(skin)) {
-        if (!jobs.has(file.dest)) {
-          file.skinIndices = [];
-          jobs.set(file.dest, file);
-        }
-        jobs.get(file.dest).skinIndices.push(i);
-      }
-    });
-    return Array.from(jobs.values());
-  }
-
-  function pumpDownload() {
-    if (poolIdx >= downloadPool.length) return;
-    const file = downloadPool[poolIdx];
-    poolIdx++;
-    activeCount++;
-    downloadFile(file);
+    initialCompletedOffset = 0;
+    unsolvedSkins = getUnsolvedSkins(skins);
+    SkinCache.startBatchDownload(unsolvedSkins);
   }
 
   function getSkins() {
-    return Lua.evaluate(`(function()
-      local skins = {}
-      local full_paths = {}
-      for g, v in pairs(Fk.skin_packages) do
-        for skin, skin_data in pairs(v) do
-          local key = tostring(skin_data.path) .. "|" .. tostring(skin_data.name) .. "|" .. tostring(skin_data.version or "")
-          if not table.contains(full_paths, key) then
-            table.insert(full_paths, key)
-            table.insert(skins, skin_data)
+    return Lua.fn(`function()
+      local skins, seen = {}, {}
+      for _, group in pairs(Fk.skin_packages) do
+        for _, skin in pairs(group) do
+          local key = skin.path .. "\\n" .. skin.name .. "\\n" .. tostring(skin.revision or 1)
+          if not seen[key] then
+            seen[key] = true
+            table.insert(skins, skin)
           end
         end
       end
       return skins
-    end)()`) ?? []
+    end`)() ?? []
   }
 
-  function getUnsolvedSkins(items) {
-    return items.filter(s => missingFiles(s).length > 0);
+  function getUnsolvedSkins(list) {
+    return list.filter(s => SkinCache.missing(s).length > 0);
   }
 
   function addLog(msg) {
@@ -224,8 +185,12 @@ W.PageBase {
 
   Component.onCompleted: {
     unsolvedSkins = getUnsolvedSkins(skins);
-    log.append({
-      logText: Lua.tr("Total skins %1, %2 skins waiting for downloading").arg(skins.length).arg(root.unsolvedSkins.length)
-    })
+    initialCompletedOffset = SkinCache.batchCompletedSkins;
+    addLog(Lua.tr("Total skins %1, %2 skins waiting for downloading").arg(skins.length).arg(root.unsolvedSkins.length));
+    logOffset = log.model.count;
+    // 恢复后台正在进行或刚完成的批量下载日志
+    for (let i = 0; i < SkinCache.batchLogs.length; i++) {
+      addLog(SkinCache.batchLogs[i]);
+    }
   }
 }

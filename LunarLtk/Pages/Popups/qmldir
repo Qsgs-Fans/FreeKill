@@ -12,3 +12,5 @@ GraphicsBox 1.0 GraphicsBox.qml
 MoveCardInBoardBox 1.0 MoveCardInBoardBox.qml
 PlayerCardBox 1.0 PlayerCardBox.qml
 PoxiBox 1.0 PoxiBox.qml
+ChooseSkillBox 1.0 ChooseSkillBox.qml
+ChooseGeneralSkillsBox 1.0 ChooseGeneralSkillsBox.qml

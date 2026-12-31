@@ -17,7 +17,7 @@ end
 
 
 ---@param spec {
---- think?: fun(self: AI.ChoicesStrategy, ai: SmartAI)
+--- think?: (fun(self: AI.ChoicesStrategy, ai: SmartAI): string[]?, number?),
 --- }
 ---@return AI.ChoicesStrategy
 local function newChoicesStrategy(spec)

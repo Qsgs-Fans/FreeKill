@@ -3,6 +3,7 @@
 pragma Singleton
 import QtQuick
 import Fk
+import LunarLtk
 
 QtObject {
 
@@ -48,7 +49,7 @@ QtObject {
     Void = 8
   }
 
-  readonly property var _L: Lua.createProxy(`require "ltk.client.util"`)
+  readonly property var _L: Lua.createProxy(`require "packages.freekill-core.ltk.client.util"`)
   property var roomScene
   property var roomModel
 
@@ -104,6 +105,10 @@ QtObject {
     return _L.getAllProperties();
   }
 
+  function getRoomGeneralPool() {
+    return _L.getRoomGeneralPool();
+  }
+
   function getGenerals(pack_name) {
     return _L.getGenerals(pack_name);
   }
@@ -117,7 +122,40 @@ QtObject {
   }
 
   function filterAllGenerals(filter) {
-    return _L.filterAllGenerals(filter);
+    const enabledStates = filter.enabledStates
+    let generals
+    if (enabledStates.length === 1) {
+      const generalPacks = Lua.evaluate(`table.filter(Fk.package_names, function(name) return Fk.packages[name].type == Package.GeneralPack end)`);
+
+      const findEnable = enabledStates[0] === Lua.tr("Enable");
+      const banPkg = Config.curScheme.banPkg;
+      const normalPkg = Config.curScheme.normalPkg;
+      const isEnabled = (pack, g) => {
+        const hidden = Lua.ev(`Fk.generals['${g}'] and Fk.generals['${g}'].hidden`);
+        if (hidden) return false;
+        if (Object.prototype.hasOwnProperty.call(banPkg, pack)) {
+          const arr = banPkg[pack] || [];
+          if (arr.length === 0) return false;
+          return arr.includes(g);
+        }
+        if (Object.prototype.hasOwnProperty.call(normalPkg, pack)) {
+          const arr = normalPkg[pack] || [];
+          return !arr.includes(g);
+        }
+        return true;
+      };
+      const result = [];
+      for (const pack of generalPacks) {
+        const generals = Ltk.getGenerals(pack);
+        for (const g of generals) {
+          if (isEnabled(pack, g) === findEnable) {
+            result.push(g);
+          }
+        }
+      }
+      generals = result;
+    }
+    return _L.filterAllGenerals(filter, generals);
   }
 
   function updatePackageEnable(pkg, enabled) {
@@ -128,8 +166,12 @@ QtObject {
     return _L.getAvailableGeneralsNum();
   }
 
-  function getAllCardPack() {
-    return _L.getAllCardPack();
+  function getRoomCardBans() {
+    return _L.getRoomCardBans();
+  }
+
+  function getAllCardPack(onlyBannable = false) {
+    return _L.getAllCardPack(onlyBannable);
   }
 
   function getCards(pack_name) {
@@ -172,12 +214,31 @@ QtObject {
     return _L.getVirtualEquipData(playerid, cid);
   }
 
+  readonly property var _skinCache: ({
+    names: {},
+    byName: {},
+    resolved: {}
+  })
+
+  function clearSkeletonCache() {
+    _skinCache.resolved = {};
+  }
+
   function getSkinNamesByGeneral(general) {
-    return _L.getSkinNamesByGeneral(general);
+    if (!general) return [];
+    if (general in _skinCache.names) return _skinCache.names[general];
+    const res = _L.getSkinNamesByGeneral(general) || [];
+    if (res.length > 0) _skinCache.names[general] = res;
+    return res;
   }
 
   function getSkinByName(general, name) {
-    return _L.getSkinByName(general, name);
+    if (!general || !name) return null;
+    const key = general + "\n" + name;
+    if (key in _skinCache.byName) return _skinCache.byName[key];
+    const res = _L.getSkinByName(general, name);
+    if (res) _skinCache.byName[key] = res;
+    return res;
   }
 
   function findMosts() {
@@ -497,104 +558,153 @@ QtObject {
 
   function isSkeletonSkin(general, name) {
     if (!general || !name) return false;
-    return getSkinByName(general, name)?.is_skel ?? false
+    return canPlaySkeleton(getSkinByName(general, name))
+  }
+
+  function canPlaySkeleton(skin) {
+    if (!skin?.is_skel || !skin.body) return false;
+    // 旧版 4.2 运行库不能安全加载名将杀序列帧。
+    return !/^hero_/i.test(skin.body) ||
+      (typeof Backend !== "undefined" && typeof Backend.supportsSpine42Sequences === "function"
+        && Backend.supportsSpine42Sequences());
   }
 
   // 获得完整的皮肤地址，如果为远程链接则下载到assets文件夹
-  // 只在构造 URL 时编码，下载目标保留原始文件名。
-  function encodeSkinPath(file) {
-    return String(file).split("/").map(encodeURIComponent).join("/");
-  }
-
-  function normalizeSkinVersion(version) {
-    if (version === undefined || version === null) return "";
-    const s = String(version).trim().replace(/[^0-9A-Za-z._-]/g, "_");
-    return (s === "" || s === "1" || s === "v1") ? "" : s;
-  }
-
-  function skinAssetDir(skin) {
-    const type = skin.is_skel ? "skel" : "skins";
-    const hash = urlToBase62(skin.path);
-    const ver = normalizeSkinVersion(skin.version);
-    return ver ? `lunarltk/${type}/${hash}/v_${ver}/` : `lunarltk/${type}/${hash}/`;
-  }
-
-  function skinRemoteUrl(skin, fileName) {
-    const base = skin.path + encodeSkinPath(fileName);
-    const ver = normalizeSkinVersion(skin.version);
-    if (!ver) return base;
-    return base + (base.includes("?") ? "&" : "?") + "v=" + encodeURIComponent(ver);
-  }
-
   function getFullSkinPath(general, name) {
     if (!general || !name) return "";
     const skin = getSkinByName(general, name)
     if (!skin) return SkinBank.getGeneralPicture(general);
-    if (skin.is_skel) return "";
+    if (skin.is_skel) return canPlaySkeleton(skin) ? "" : SkinBank.getGeneralPicture(general);
 
+    // 编码文件名中的 URL 保留字符（如 '#'、'?'），避免 Image/Video 解析为 QUrl 时被截断
+    const encodedName = SkinCache.encodePath(skin.name);
     if (skin.path.startsWith("http")) {
-      const dest = `${skinAssetDir(skin)}${skin.name}`;
-      const local = `${Cpp.path}/assets/${encodeSkinPath(dest)}`;
-      if (Fs.resolveFile(local)) return local;
-      const remote = skinRemoteUrl(skin, skin.name);
-      Fs.downloadFileToAssets(remote, dest);
-      return remote;
+      const dir = SkinCache.directory(skin);
+      const local = `${Cpp.path}/assets/${dir}${encodedName}`;
+      if (Fs.resolveFile(local)) {
+        return local;
+      }
+      SkinCache.request(skin, skin.name);
+      const rev = SkinCache.version(skin);
+      const remote = skin.path + encodedName;
+      return rev !== 1 ? `${remote}${remote.includes("?") ? "&" : "?"}revision=${encodeURIComponent(String(rev))}` : remote;
     }
-    return Cpp.path + "/" + encodeSkinPath(skin.path + skin.name);
+
+    return Cpp.path + "/" + SkinCache.encodePath(skin.path) + encodedName
   }
 
   function getSkeletonSkinData(general, name) {
-    const skin = getSkinByName(general, name);
-    if (!skin?.is_skel) return;
-    const isRemoteFile = skin.path.startsWith("http://") || skin.path.startsWith("https://")
-    let path = Cpp.path + "/" + encodeSkinPath(skin.path) + (skin.path.endsWith("/") ? "" : "/");
-    const atlasBgFile = skin.bg + ".atlas";
-    const skelBgFile = skin.bg + (skin.files.includes(skin.bg + ".skel") ? ".skel" : ".json");
-    const atlasBodyFile = skin.body + ".atlas";
-    const skelBodyFile = skin.body + (skin.files.includes(skin.body + ".skel") ? ".skel" : ".json");
+    return resolveSkeletonSkin(getSkinByName(general, name));
+  }
 
-    let suc = true;
+  function resolveSkeletonSkin(skin) {
+    if (!canPlaySkeleton(skin)) return;
+    const isRemoteFile = skin.path.startsWith("http://") || skin.path.startsWith("https://");
+    const rev = SkinCache.version(skin);
+    const cacheKey = (typeof SkinCache.usePersistentCache === "function" && SkinCache.usePersistentCache())
+      ? `${skin.path}\n${skin.name || ""}\n${rev}\n${Config.reduceMjsEffects ? 1 : 0}`
+      : "";
+    if (cacheKey && (cacheKey in _skinCache.resolved)) {
+      return _skinCache.resolved[cacheKey];
+    }
+
+    let path = Cpp.path + "/" + SkinCache.encodePath(skin.path) + (skin.path.endsWith("/") ? "" : "/");
+    const extraData = skin.extra_data ?? {};
+    const enabled = name => !(Config.reduceMjsEffects && /^hero_.+_Vx(Back|Front)\d*$/i.test(name));
+    const bg = enabled(skin.bg) ? skin.bg : "";
+    const front = enabled(skin.front) ? skin.front : "";
+    const extraBg = Array.from(extraData.extra_bg ?? []).filter(enabled);
+    const extraFront = Array.from(extraData.extra_front ?? []).filter(enabled);
+    const files = new Set(Array.from(skin.files));
+    const skeleton = name => name ? name + (files.has(name + ".skel") ? ".skel"
+      : files.has(name + ".skel.json") && !files.has(name + ".json") ? ".skel.json" : ".json") : "";
+    const bodySources = {};
+    const extraBody = [];
+    for (const action of ["shown", "attack", "skill", "hurt", "kill"]) {
+      const name = extraData.body_sources?.[action];
+      if (typeof name !== "string" || !name || name === skin.body) continue;
+      bodySources[action] = name;
+      if (extraBody.includes(name)) continue;
+      if (files.has(name + ".atlas") && files.has(skeleton(name))) extraBody.push(name);
+    }
+    const extraFiles = {};
+    for (const name of extraBg.concat(extraFront, extraBody)) extraFiles[name] = skeleton(name);
+
+    let pendingDirectory = "";
     if (isRemoteFile) {
-      const dir = skinAssetDir(skin);
-      path = `${Cpp.path}/assets/${dir}`;
-      for (const n of skin.files) {
-        if (!Fs.resolveFile(path + encodeSkinPath(n))) {
-          suc = false;
-          Fs.downloadFileToAssets(
-            skinRemoteUrl(skin, n),
-            `${dir}${n}`
-          )
+      const dir = SkinCache.directory(skin);
+      const missing = SkinCache.missing(skin, true);
+      for (const file of missing) {
+        const dest = dir + file;
+        // 已最终失败（如 404 或耗尽重试）的文件不再由预览层自动死循环重发
+        if (!SkinCache.lastFailures[dest]) {
+          SkinCache.request(skin, file);
         }
       }
+      const ready = missing.length ? SkinCache.previousDirectory(skin) : dir;
+      if (!ready) return;
+      if (ready !== dir) pendingDirectory = dir;
+      path = `${Cpp.path}/assets/${ready}`;
     }
-    
-    if (suc) {
-      const extraData = skin.extra_data;
-      return {
-        path: path,
-        atlasBgFile: atlasBgFile,
-        skelBgFile: skelBgFile,
-        atlasBodyFile: atlasBodyFile,
-        skelBodyFile: skelBodyFile,
-        bgScale: extraData.bg_scale ?? (extraData.scale ?? 1),
-        bodyScale: extraData.body_scale ?? (extraData.scale ?? 1),
-        bgXOffset: extraData.bg_x_offset ?? (extraData.x_offset ?? 0.5),
-        bgYOffset: extraData.bg_y_offset ?? (extraData.y_offset ?? 0.5),
-        bodyXOffset: extraData.body_x_offset ?? (extraData.x_offset ?? 0.5),
-        bodyYOffset: extraData.body_y_offset ?? (extraData.y_offset ?? 0.5),
-        bgShownAnim: extraData.bg_shown_anim ?? (extraData.shown_anim ?? ""),
-        bgNormalAnim: extraData.bg_normal_anim ?? (extraData.normal_anim ?? "DaiJi"),
-        bgAttackAnim: extraData.bg_attack_anim ?? (extraData.attack_anim ?? ""),
-        bgSpecialAnim: extraData.bg_special_anim ?? (extraData.special_anim ?? ""),
-        bodyShownAnim: extraData.body_shown_anim ?? (extraData.shown_anim ?? ""),
-        bodyNormalAnim: extraData.body_normal_anim ?? (extraData.normal_anim ?? "DaiJi"),
-        bodyAttackAnim: extraData.body_attack_anim ?? (extraData.special_anim ?? ""),
-        bodySpecialAnim: extraData.body_special_anim ?? (extraData.shown_anim ?? ""),
-        renderScale: extraData.render_scale ?? 1,
-        staticBg: extraData.static_bg ?? ""
-      }
+
+    const resolved = {
+      path: path,
+      pendingDirectory: pendingDirectory,
+      atlasBgFile: bg ? bg + ".atlas" : "",
+      skelBgFile: skeleton(bg),
+      atlasBodyFile: skin.body + ".atlas",
+      skelBodyFile: skeleton(skin.body),
+      atlasFrontFile: front ? front + ".atlas" : "",
+      skelFrontFile: skeleton(front),
+      skelType: files.has(skin.body + ".skel") ? ".skel" : ".json",
+      extraFiles: extraFiles,
+      bgScale: extraData.bg_scale ?? (extraData.scale ?? 1),
+      bodyScale: extraData.body_scale ?? (extraData.scale ?? 1),
+      frontScale: extraData.front_scale ?? (extraData.scale ?? 1),
+      bgRotation: extraData.bg_rotation ?? extraData.rotation ?? 0,
+      bodyRotation: extraData.body_rotation ?? extraData.rotation ?? 0,
+      frontRotation: extraData.front_rotation ?? extraData.rotation ?? 0,
+      bgXOffset: extraData.bg_x_offset ?? (extraData.x_offset ?? 0.5),
+      bgYOffset: extraData.bg_y_offset ?? (extraData.y_offset ?? 0.5),
+      bodyXOffset: extraData.body_x_offset ?? (extraData.x_offset ?? 0.5),
+      bodyYOffset: extraData.body_y_offset ?? (extraData.y_offset ?? 0.5),
+      frontXOffset: extraData.front_x_offset ?? (extraData.x_offset ?? 0.5),
+      frontYOffset: extraData.front_y_offset ?? (extraData.y_offset ?? 0.5),
+      bgShownAnim: extraData.bg_shown_anim ?? (extraData.shown_anim ?? ""),
+      bgNormalAnim: extraData.bg_normal_anim ?? (extraData.normal_anim ?? "DaiJi"),
+      bgAttackAnim: extraData.bg_attack_anim ?? (extraData.attack_anim ?? ""),
+      bgSpecialAnim: extraData.bg_special_anim ?? (extraData.special_anim ?? ""),
+      bgSkillAnim: extraData.bg_skill_anim ?? extraData.bg_special_anim ?? extraData.skill_anim ?? extraData.special_anim ?? "",
+      bgKillAnim: extraData.bg_kill_anim ?? extraData.kill_anim ?? "",
+      bgHurtAnim: extraData.bg_hurt_anim ?? extraData.hurt_anim ?? "",
+      bodyShownAnim: extraData.body_shown_anim ?? (extraData.shown_anim ?? ""),
+      bodyNormalAnim: extraData.body_normal_anim ?? (extraData.normal_anim ?? "DaiJi"),
+      bodyAttackAnim: extraData.body_attack_anim ?? (extraData.attack_anim ?? ""),
+      bodySpecialAnim: extraData.body_special_anim ?? (extraData.special_anim ?? ""),
+      bodySkillAnim: extraData.body_skill_anim ?? extraData.body_special_anim ?? extraData.skill_anim ?? extraData.special_anim ?? "",
+      bodyKillAnim: extraData.body_kill_anim ?? extraData.kill_anim ?? "",
+      bodyHurtAnim: extraData.body_hurt_anim ?? extraData.hurt_anim ?? "",
+      frontNormalAnim: extraData.front_normal_anim ?? (extraData.normal_anim ?? "DaiJi"),
+      frontAttackAnim: extraData.front_attack_anim ?? (extraData.attack_anim ?? ""),
+      frontSpecialAnim: extraData.front_special_anim ?? (extraData.special_anim ?? ""),
+      frontSkillAnim: extraData.front_skill_anim ?? extraData.front_special_anim ?? extraData.skill_anim ?? extraData.special_anim ?? "",
+      frontKillAnim: extraData.front_kill_anim ?? extraData.kill_anim ?? "",
+      frontHurtAnim: extraData.front_hurt_anim ?? extraData.hurt_anim ?? "",
+      frontShownAnim: extraData.front_shown_anim ?? (extraData.shown_anim ?? ""),
+      renderScale: extraData.render_scale ?? 1,
+      staticBg: extraData.static_bg ?? "",
+      layerOrder: extraData.layer_order ?? [],
+      layerSettings: extraData.layer_settings ?? {},
+      bodySources: bodySources,
+      bodyOverlays: extraData.body_overlays ?? {},
+      extraBody: extraBody,
+      extraBg: extraBg,
+      extraFront: extraFront,
+    };
+    if (cacheKey && !pendingDirectory) {
+      _skinCache.resolved[cacheKey] = resolved;
     }
-    return
+    return resolved;
   }
 
   // 将某一地址的资源根据地址hash值统一存放

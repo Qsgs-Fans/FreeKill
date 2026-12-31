@@ -18,6 +18,12 @@ import LunarLtk.Components.Photo as PhotoElement
 RoomBase {
   id: roomScene
 
+  // 托管跟随发出请求的账号。旁观和回放只展示当前视角的状态。
+  readonly property bool dashboardTrusted: {
+    const id = (Config.observing || Config.replaying) ? Cpp.self.id : dataModel.dashboardId;
+    return dataModel.getPhoto(id)?.netstate === "trust";
+  }
+
   property alias okCancel: okCancel
   property alias okButton: okButton
   property alias cancelButton: cancelButton
@@ -134,19 +140,18 @@ RoomBase {
         }
       }
       MetroButton {
-        id: trustBtn
         text: Lua.tr("Trust")
-        enabled: !Config.observing && !Config.replaying
+        enabled: !Config.observing && !Config.replaying && !dataModel.trustPending
         visible: !Config.observing && !Config.replaying
         textFont.pixelSize: 28
         onClicked: {
-          if (getPhoto(Cpp.self.id).dataModel.netstate == "trust") {
-            dataModel.trust(); // 已托管点击直接取消托管
+          if (roomScene.dashboardTrusted) {
+            dataModel.trust(false);
           } else {
             trustDialog.open(); // 托管询问
           }
         }
-        onRightClicked: dataModel.trust(); // 长按直接托管
+        onRightClicked: dataModel.trust(!roomScene.dashboardTrusted);
 
         MessageDialog {
           id: trustDialog
@@ -157,7 +162,7 @@ RoomBase {
           onButtonClicked: function (button) {
             switch (button) {
               case MessageDialog.Ok: {
-                dataModel.trust();
+                dataModel.trust(true);
                 break;
               }
               case MessageDialog.Cancel: {
@@ -467,14 +472,15 @@ RoomBase {
     z: 10
 
     delegate: Toast {
+      classicStyle: true
       required property string text
       required property real duration
       required property int index
       required property var listmodel
 
       color: "#eff2ecc8"
-      height: message.height + 8
-      width: message.width + 18
+      height: message.implicitHeight + 8
+      width: message.implicitWidth + 18
       radius: 4
       message.font.pixelSize: 14
 
@@ -515,7 +521,7 @@ RoomBase {
 
   Rectangle { // 托管变灰
     anchors.fill: dashboard
-    visible: getPhoto(Cpp.self.id).dataModel.netstate == "trust"
+    visible: roomScene.dashboardTrusted
     color: "gray"
     opacity: 0.35
     z: 9
@@ -525,7 +531,8 @@ RoomBase {
     height: 65
     padding: 8
     z: 9
-    visible: getPhoto(Cpp.self.id).dataModel.netstate == "trust" && !Config.observing && !Config.replaying
+    visible: roomScene.dashboardTrusted && !Config.observing && !Config.replaying
+    enabled: !dataModel.trustPending
     anchors.horizontalCenter: dashboard.horizontalCenter
     anchors.verticalCenter: dashboard.verticalCenter
     text: Lua.tr("Cancel Trust")
@@ -533,7 +540,7 @@ RoomBase {
     textFont.family: Config.libianName
     textFont.pixelSize: 30
     title.style: Text.Outline
-    onClicked: dataModel.trust();
+    onClicked: dataModel.trust(false);
   }
 
   MiscStatus {

@@ -139,6 +139,39 @@ skill:addEffect(fk.CardEffectCancelledOut, {
   end,
 })
 
+skill:addEffect(fk.DamagePrevented, {
+  can_refresh = function(self, event, target, player, data)
+    local logic = player.room.logic
+    local game_event = logic:getCurrentEvent()
+    if data.card == nil or data.to ~= player then return false end
+    if game_event.event ~= GameEvent.SkillEffect then return false end
+    game_event = game_event.parent
+    if game_event.event ~= GameEvent.Damage or game_event.data ~= data then return false end
+    game_event = game_event.parent
+    if game_event.event ~= GameEvent.SkillEffect or game_event.data.skill.trueName ~= "slash_skill" then return false end
+    game_event = game_event.parent
+    if game_event.event ~= GameEvent.CardEffect then return false end
+    local effect = game_event.data
+    if player ~= effect.to or effect.qinggang_clean then return false end
+    game_event = game_event.parent
+    if game_event.event ~= GameEvent.UseCard then return false end
+    local use = game_event.data
+
+    return use.additionalEffect == 0 and
+      use.extra_data and use.extra_data.qinggang_tag and table.contains(use.extra_data.qinggang_tag, player.id)
+  end,
+  on_refresh = function(self, event, target, player, data)
+    local room = player.room
+    local logic = room.logic
+    local cardEffectEvent = logic:getCurrentEvent():findParent(GameEvent.CardEffect, true)
+    if cardEffectEvent == nil then return end
+    local effect = cardEffectEvent.data
+    effect.qinggang_clean = true
+    table.removeOne(effect.extra_data.qinggang_tag, player.id)
+    room:removePlayerMark(player, MarkEnum.MarkArmorNullified)
+  end,
+})
+
 skill:addTest(function(room, me)
   local qinggang_sword = room:printCard("qinggang_sword")
   local nioh_shield = room:printCard("nioh_shield")

@@ -68,30 +68,60 @@ function Room:initialize(_room)
     self.settings.gameMode = "aaa_role_mode"
   end
 
-  table.insertTable(self.disabled_packs, Fk.game_mode_disabled[self:getSettings('gameMode')])
+  table.insertTableIfNeed(self.disabled_packs, Fk.game_mode_disabled[self:getSettings('gameMode')])
   self.disabled_generals = self:getSettings('disabledGenerals')
+  -- 与客户端共用校验，旧房间未下发此项时不禁卡。
+  self.disabled_cards = Fk:validateDisabledCards(self.settings.disabledCards)
 
-  self:addCallback("prelight", self.handlePrelight)
-  self:addCallback("updatemini", self.handleUpdateMini)
-  self:addCallback("changeskin", self.handleChangeSkin)
+  self:addCallback("prelight", self.handlePrelight, true)
+  self:addCallback("updatemini", self.handleUpdateMini, true)
+  self:addCallback("changeskin", self.handleChangeSkin, true)
 end
 
 function Room:handlePrelight(id, data)
-  local p = self:getPlayerById(id)
-  if p then
-    p:prelightSkill(data[3], data[4] == "true")
-  end
+  if not id or type(data) ~= "table" or #data ~= 4 then return end
+  local skillName, flag = data[3], data[4]
+  if type(skillName) ~= "string" or #skillName == 0 or #skillName > 128 then return end
+  if flag ~= "true" and flag ~= "false" then return end
+
+  local controller = self:getPlayerById(id)
+  if not controller or not table.contains(self.players, controller) then return end
+
+  local p = table.find(self.players, function(player)
+    return player.serverplayer == controller._splayer and
+      table.contains(player._observers, controller._splayer)
+  end)
+  if not p then return end
+
+  local skill = Fk.skills[skillName]
+  if type(skill) ~= "table" or not skill:isInstanceOf(Skill) then return end
+  if not skill.visible or not p:isFakeSkill(skill) then return end
+
+  p:prelightSkill(skill, flag == "true")
 end
 
 function Room:handleUpdateMini(id, reqlist)
+  -- 分层校验（当前小游戏均仅支持在座参与者，旁观者只接收服务端推送）：
+  -- 1. C++ PushRequest 网关校验房间已开局、发送者归属本房、负载 <= 4096B 并注入 @client；
+  -- 2. 本层校验发起者为本房有效在座玩家（self.players）、存在有效 mini_game_data 会话，
+  --    以及参数段数（1..32）与单段长度（<= 256B）；
+  -- 3. 具体阶段、轮次、允许动作与将池合法性由各模式 update_func 负责。
+  if not id then return end
   local player = self:getPlayerById(id)
+  if not player or not table.contains(self.players, player) then return end
   local data = player.mini_game_data
-  if not data then return end
+  if type(data) ~= "table" or type(data.type) ~= "string" then return end
   local game = Fk.mini_games[data.type]
-  if not (game and game.update_func) then return end
-  local dat = table.simpleClone(reqlist)
-  table.remove(dat, 1)
-  table.remove(dat, 1)
+  if not (game and type(game.update_func) == "function") then return end
+
+  local dat = {}
+  local count = #reqlist - 2
+  if count < 1 or count > 32 then return end
+  for i = 3, #reqlist do
+    local v = reqlist[i]
+    if type(v) ~= "string" or #v > 256 then return end
+    dat[#dat + 1] = v
+  end
   game.update_func(player, dat)
 end
 
@@ -455,6 +485,20 @@ end
 function Room:serialize(player)
   local o = ServerRoomBase.serialize(self, player)
   o.round_count = self:getBanner("RoundCount") or 0
+  local ag_record = self:getTag("AGrecord")
+  if player and ag_record and #ag_record > 0 then
+    for i = #ag_record, 1, -1 do
+      local current_ag = ag_record[i]
+      if table.contains(current_ag[1], player.id) then
+        o.ag_data = {
+          ids = current_ag[2],
+          disable_ids = current_ag[3],
+          taken = current_ag[4],
+        }
+        break
+      end
+    end
+  end
   return o
 end
 
@@ -581,13 +625,20 @@ end
 ---
 --- 与此同时，在战报里面发一条“xxx发动了xxx”
 ---@param player ServerPlayer @ 发动技能的那个玩家
----@param skill_name string @ 技能名
+---@param skill_name string @ 技能名（或其他字符串），若有动态技能名则使用动态技能名
 ---@param skill_type? string | AnimationType @ 技能的动画效果，默认是那个技能的anim_type
 ---@param tos? integer[] | ServerPlayer[] @ 技能目标，填空则不声明
 function Room:notifySkillInvoked(player, skill_name, skill_type, tos)
   local bigAnim = false
   local skill = Fk.skills[skill_name]
-  if not skill then skill_type = "" else
+  local old_skill_name = skill_name
+  if skill then
+    local skel = skill:getSkeleton()
+    if skel then
+      skill_name = skel:getDynamicName(player) or skill_name
+    end
+  end
+  if skill then
     if not (skill.mute or skill.is_delay_effect) and skill:hasTag(Skill.Limited) then
       bigAnim = true -- 优先大招特效
     end
@@ -599,13 +650,9 @@ function Room:notifySkillInvoked(player, skill_name, skill_type, tos)
   if skill_type == "big" then bigAnim = true end
 
   if tos and #tos > 0 then
-    tos = table.map(tos, function (to)
-      if type(to) == "table" then
-        return to.id
-      else
-        return to
-      end
-    end)
+    if type(tos[1]) == "table" then
+      tos = table.map(tos, Util.IdMapper)
+    end
     self:sendLog{
       type = "#InvokeSkillTo",
       from = player.id,
@@ -627,7 +674,9 @@ function Room:notifySkillInvoked(player, skill_name, skill_type, tos)
       skill_type = skill_type,
     })
   else
-    skill_name = skill:getSkeleton().name
+    if skill_name == old_skill_name then
+      skill_name = (skill:getSkeleton() or {}).name or skill_name
+    end
     self:doAnimate("InvokeUltSkill", {
       name = skill_name,
       player = player.id,
@@ -1249,7 +1298,7 @@ function Room:askToChooseGeneral(player, params)
   local defaultChoice = rule.default_choice(generals, extra_data)
 
   local req = Request:new(player, command)
-  req.timeout = self:getSettings('generalTimeout')
+  req.timeout = self:getSettings("generalTimeout")
   local data = {
     generals,
     n,
@@ -1262,6 +1311,20 @@ function Room:askToChooseGeneral(player, params)
   req:setData(player, data)
   req:setDefaultReply(player, defaultChoice)
   local choices = req:getResult(player)
+
+  local count = #generals
+  for i = 1, count do
+    table.insertTable(generals, Fk:getSameGenerals(generals[i]))
+  end
+  if
+    type(choices) ~= "table" and
+    not self:getSettings("enableFreeAssign") and
+    table.find(choices, function (choice)
+      return not table.contains(generals, choice)
+    end)
+  then
+    choices = defaultChoice
+  end
   if #choices == 1 then return choices[1] end
   return choices
 end
@@ -1312,6 +1375,9 @@ function Room:askToChooseIniticalGeneral(player, params)
   local generalNum = params.isLord and (#targets * (params.num + params.lordNum) * double) or (#targets * params.num * double)
   local generals = params.generals or self:getNGenerals(generalNum)
   local req = Request:new(targets, "CustomDialog")
+  local defaultReply = {}
+
+  local availableGeneralsMap = {}
   for i, pl in ipairs(targets) do
     local arg
     if params.generals then
@@ -1350,6 +1416,7 @@ function Room:askToChooseIniticalGeneral(player, params)
 
     end
 
+    availableGeneralsMap[pl] = arg
     local dat = {
       component = {
         name = "ChooseInitialGeneralBox",
@@ -1375,12 +1442,14 @@ function Room:askToChooseIniticalGeneral(player, params)
     req.focus_text = "AskForGeneral"
     req.timeout = self:getSettings('generalTimeout')
     req:setData(pl, dat)
-    req:setDefaultReply(pl, {table.concat(self:tableRandomPick(arg, double), ","), "kingdom,"})
+    defaultReply[pl] = { table.concat(self:tableRandomPick(arg, double), ","), "kingdom," }
+    req:setDefaultReply(pl, defaultReply[pl])
     if params.isHeg then
       for _, g in ipairs(arg) do
         if table.find(arg, function (g2)
           if Fk:canMatchInHegemony(g, g2, params.enabledKingdoms) then
-            req:setDefaultReply(pl, {table.concat({g, g2}, ","), "kingdom,"})
+            defaultReply[pl] = { table.concat({ g, g2 }, ","), "kingdom," }
+            req:setDefaultReply(pl, defaultReply[pl])
             return true
           end
         end) then
@@ -1396,6 +1465,20 @@ function Room:askToChooseIniticalGeneral(player, params)
   for _, pl in ipairs(targets) do
     local result = req:getResult(pl)
     local g_data = string.split(result[1], ",")
+
+    local currentPool = availableGeneralsMap[pl]
+    local count = #currentPool
+    for i = 1, count do
+      table.insertTable(currentPool, Fk:getSameGenerals(currentPool[i]))
+    end
+    if
+      not self:getSettings("enableFreeAssign") and
+      table.find(g_data, function (choice)
+        return not table.contains(currentPool, choice)
+      end)
+    then
+      g_data = string.split(defaultReply[pl][1], ",")
+    end
     local extra_data = string.split(result[2], ",")
     local ava_kingdoms = Fk:getKingdomsNeedToChoose(g_data[1])
     if params.isHeg then ava_kingdoms = Fk:getKingdomInHegemony(g_data[1], g_data[2], params.enabledKingdoms) end
@@ -1493,6 +1576,7 @@ function Room:askToChooseCard(player, params)
   if not prompt and type(flag) == "string" and target then
     prompt = "#AskForChooseCard:" .. target.id .. "::" .. skill_name
   end
+  prompt = prompt or "$ChooseCard"
   local data = {target, flag, prompt}
   local req = Request:new(player, command)
   req:setData(player, data)
@@ -1640,7 +1724,7 @@ function Room:askToChooseCards(player, params)
     if string.find(flag, "h") and #handcards > 0 then
       table.insert(cards_data, {"$Hand", handcards})
       for _, id in ipairs(handcards) do
-        if not player:cardVisible(id) then
+        if not player:cardVisible(id, nil, true) then
           visible_data[tostring(id)] = false
         end
       end
@@ -2574,7 +2658,7 @@ function Room:handleUseCardReply(player, data, params)
     local use = {}
     use.from = player
     use.tos = table.map(targets or Util.DummyTable, Util.Id2PlayerMapper)
-    self:filterCard(card, player)
+    self:filterUseCard(card)
     use.card = Fk:getCardById(card)
     return use
   end
@@ -2702,13 +2786,14 @@ function Room:askToUseVirtualCard(player, params)
 
   if extra_data.bypass_times == nil then extra_data.bypass_times = true end
   if extra_data.extraUse == nil then extra_data.extraUse = true end
+  local user = extra_data.fix_user and self:getPlayerById(extra_data.fix_user) or player
   local all_names, subcards, skillName, prompt, cancelable, skipUse = params.name, params.subcards, params.skill_name, params.prompt, params.cancelable, params.skip
   extra_data.skillName = skillName
   local names = table.filter(all_names, function (name)
     local card = Fk:cloneCard(name)
     card:addSubcards(subcards)
     card.skillName = skillName
-    return #card:getAvailableTargets(player, extra_data) > 0
+    return #card:getAvailableTargets(user, extra_data) > 0
   end)
   if #names == 0 then return end
   if not cancelable then
@@ -2732,7 +2817,7 @@ function Room:askToUseVirtualCard(player, params)
         end
       end
       card.skillName = skillName
-      if #card:getDefaultTarget(player, extra_data) > 0 then
+      if #card:getDefaultTarget(user, extra_data) > 0 then
         break
       end
       if n == names[#names] then
@@ -2764,7 +2849,7 @@ function Room:askToUseVirtualCard(player, params)
       end
     end
     card.skillName = skillName
-    tos = #dat.targets > 0 and dat.targets or card:getDefaultTarget(player, extra_data)
+    tos = #dat.targets > 0 and dat.targets or card:getDefaultTarget(user, extra_data)
   else
     if cancelable then return end
     for _, n in ipairs(names) do
@@ -2786,12 +2871,12 @@ function Room:askToUseVirtualCard(player, params)
         end
       end
       card.skillName = skillName
-      tos = card:getDefaultTarget(player, extra_data)
+      tos = card:getDefaultTarget(user, extra_data)
     end
   end
   if not tos or #tos == 0 then return end
   local use = {
-    from = player,
+    from = user,
     tos = tos,
     card = card,
     extraUse = extra_data.extraUse,
@@ -3339,6 +3424,7 @@ end
 ---@class AskToCustomDialogParams
 ---@field skill_name string @ 烧条时显示的技能名
 ---@field component? QmlComponent model模块
+---@field timeout? number @ 思考时间
 
 -- Show a qml dialog and return qml's ClientInstance.replyToServer
 -- Do anything you like through this function
@@ -3351,6 +3437,9 @@ function Room:askToCustomDialog(player, params)
   local command = "CustomDialog"
   local req = Request:new(player, command)
   req.focus_text = params.skill_name
+  if params.timeout then
+    req.timeout = params.timeout
+  end
   req.receive_decode = false -- 没法知道要不要decode，所以我写false (json.decode该杀啊)
   req:setData(player, {
     component = params.component,
@@ -3525,6 +3614,155 @@ function Room:askToChooseToMoveCardInBoard(player, params)
       return self:canMoveCardInBoard(params.flag, nil, params.exclude_ids)
     end
   end
+end
+
+---@class AskToChooseSkillsParams: AskToUseActiveSkillParams
+---@field skills string[] @ 可选的技能名
+---@field generals? string[] @ 武将名
+---@field min_num? integer @ 最小值，默认1
+---@field max_num? integer @ 最大值，默认1
+---@field skill_name string @ 发动技能名
+---@field prompt? string @ 提示信息
+---@field cancelable? boolean @ 能否点取消。默认不可
+---@field send_log? boolean @ 是否发送日志，默认发送
+---@field timeout? number @ 思考时间
+
+--- 询问选择技能（可显示一技能一武将对应关系）
+---@param player ServerPlayer @ 被询问的玩家
+---@param params AskToChooseSkillsParams @ 询问参数
+---@return string[] @ 返回选择的技能名列表
+function Room:askToChooseSkills(player, params)
+  local generals, skills, maxNum, minNum, skillName =
+    params.generals, params.skills, params.max_num or 1, params.min_num or 1, params.skill_name
+  if #skills == 0 then return {} end
+  local cancelable = params.cancelable or false
+  local prompt = params.prompt or ("#AskToChooseSkills:::" .. skillName .. ":" .. minNum .. ":" .. maxNum)
+  local room = player.room
+  local result = room:askToCustomDialog(player, {
+    skill_name = skillName,
+    timeout = params.timeout,
+    component = {
+      name = "ChooseSkillBox",
+      uri = "LunarLtk.Pages.Popups",
+      model = {
+        name = "ChooseSkillModel",
+        uri = "LunarLtk.Models.Popups",
+        prop = {
+          skills = skills,
+          min = minNum,
+          max = maxNum,
+          prompt = prompt,
+          generals = generals,
+          cancelable = cancelable,
+        }
+      },
+    },
+  })
+  if result == "" then
+    if cancelable then
+      result = {}
+    else
+      result = room:tableRandomPick(skills, minNum)
+    end
+  else
+    if table.find(result, function (s)
+      return not table.contains(skills, s)
+    end) then
+      result = room:tableRandomPick(skills, minNum)
+    end
+  end
+  if params.send_log == nil or params.send_log then
+    local skill_log = table.concat(table.map(result, function (s)
+      return Fk:translate(s)
+    end), " ")
+    room:sendLog{
+      type = "#Choice",
+      from = player.id,
+      arg = skill_log,
+      toast = true,
+    }
+  end
+  return result
+end
+
+---@class AskToChooseGeneralSkillsParams: AskToUseActiveSkillParams
+---@field generals string[] @ 武将名，如```{ "liubei", "luxun" }```
+---@field skills string[][] @ 显示在对应武将下的技能名，如```{ {"rende"}, {"lilanying", "qianxun"} }```
+---@field min_num integer @ 最小值
+---@field max_num integer @ 最大值
+---@field skill_name string @ 发动技能名
+---@field prompt? string @ 提示信息
+---@field cancelable? boolean @ 能否点取消，默认可以
+
+--- 询问选择武将技能（显示一武将多技能对应关系）
+---@param player ServerPlayer @ 被询问的玩家
+---@param params AskToChooseGeneralSkillsParams @ 询问参数
+---@return string[] @ 返回选择的技能名列表
+function Room:askToChooseGeneralSkills(player, params)
+  local generals, skills, maxNum, minNum, skillName =
+    params.generals, params.skills, params.max_num, params.min_num, params.skill_name
+  local cancelable = (params.cancelable == nil) and true or params.cancelable
+  local prompt = params.prompt or ("#AskToChooseSkills:::" .. skillName .. ":" .. minNum .. ":" .. maxNum)
+  local result = player.room:askToCustomDialog(player, {
+    skill_name = skillName,
+    component = {
+      name = "ChooseGeneralSkillsBox",
+      uri = "LunarLtk.Pages.Popups",
+      model = {
+        name = "ChooseGeneralSkillsModel",
+        uri = "LunarLtk.Models.Popups",
+        prop = {
+          cards = generals,
+          skills = skills,
+          min = minNum,
+          max = maxNum,
+          prompt = prompt,
+          cancelable = cancelable,
+        }
+      },
+    },
+  })
+  if result == "" then
+    if cancelable then
+      return {}
+    else
+      local ret, i = {}, 0 ---@type string[]
+      for _, gs in ipairs(skills) do
+        for _, s in ipairs(gs) do
+          table.insert(ret, s)
+          i = i + 1
+          if i >= minNum then
+            return ret
+          end
+        end
+      end
+      return ret
+    end
+  else
+    for _, r in ipairs(result) do
+      local find = false
+      for _, gs in ipairs(skills) do
+        if table.contains(gs, r) then
+          find = true
+          break
+        end
+      end
+      if not find then
+        local ret, i = {}, 0 ---@type string[]
+        for _, gs in ipairs(skills) do
+          for _, s in ipairs(gs) do
+            table.insert(ret, s)
+            i = i + 1
+            if i >= minNum then
+              return ret
+            end
+          end
+        end
+        return ret
+      end
+    end
+  end
+  return result
 end
 
 -- 杂项函数
@@ -4113,13 +4351,21 @@ end
 
 --- 在判定或使用流程中，将使用或判定牌应用锁视转化，并返回转化后的牌
 ---@param id integer @ 牌id
----@param player ServerPlayer @ 使用者或判定角色
----@param judgeEvent boolean? @ 是否为判定事件
+---@param player? ServerPlayer @ 使用者或判定角色
+---@param judgeEvent? boolean @ 是否为判定事件
 ---@return Card @ 返回应用锁视后的牌
 function Room:filterCard(id, player, judgeEvent)
   local ret = AbstractRoom.filterCard(self, id, player, judgeEvent)
   self:doBroadcastNotify("FilterCard", { id, player, judgeEvent })
   return ret
+end
+
+--- 使用流程中，将使用的牌应用锁视转化，并返回转化后的牌
+---@param id integer @ 牌id
+---@return Card @ 返回应用锁视后的牌
+function Room:filterUseCard(id)
+  local owner = self:getCardOwner(id)
+  return self:filterCard(id, owner, false)
 end
 
 --- 进行待执行的额外回合

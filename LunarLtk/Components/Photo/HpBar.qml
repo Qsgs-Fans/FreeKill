@@ -25,12 +25,8 @@ Column {
         const maxValue = root.dataModel.maxHp;
         if (maxValue - 1 - index >= value) {
           return 0;
-        } else if (value >= 3 || value >= maxValue) {
-          return 3;
-        } else if (value <= 0) {
-          return 0;
         } else {
-          return value;
+          return getHpColor(value, maxValue);
         }
       }
     }
@@ -50,7 +46,7 @@ Column {
       state: {
         const maxHp = root.dataModel.maxHp;
         const hp = root.dataModel.hp;
-        return (hp >= 3 || hp >= maxHp) ? 3 : (hp <= 0 ? 0 : hp)
+        return getHpColor(hp, maxHp);
       }
     }
 
@@ -62,14 +58,8 @@ Column {
         let idx;
         const hp = root.dataModel.hp;
         const maxHp = root.dataModel.maxHp;
-        if (hp >= 3 || hp >= maxHp) {
-          idx = 3;
-        } else if (hp <= 0) {
-          idx = 0;
-        } else {
-          idx = hp;
-        }
-        return root.colors[idx];
+
+        return root.colors[getHpColor(hp, maxHp)];
       }
       font.family: Config.libianName
       font.pixelSize: 16
@@ -114,5 +104,12 @@ Column {
       glow.radius: hpItem.glow.radius
       //glow.samples: hpItem.glow.samples
     }
+  }
+
+  function getHpColor(hp, maxHp) {
+    if (hp <= 0) return 0;
+
+    const r = hp * 3;
+    return r > 2 * maxHp ? 3 : (r > maxHp ? 2 : 1);
   }
 }
