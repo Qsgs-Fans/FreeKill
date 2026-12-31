@@ -193,6 +193,22 @@ function Package:addSkinPackage(skinPak)
     pkg_path = skinPak.url  --[[@as string]]
   end
   for _, arr in ipairs(skinPak.content) do
+    local version = arr.version
+    if version == nil then
+      version = arr.revision
+    end
+    if version == nil then
+      version = skinPak.version
+    end
+    if version == nil then
+      version = skinPak.revision
+    end
+    if version ~= nil then
+      version = tostring(version)
+      if version == "" then
+        version = nil
+      end
+    end
     for _, g in ipairs(arr.enabled_generals) do
       if g ~= "" then
         self.skin_specs[g] = self.skin_specs[g] or {}
@@ -204,6 +220,7 @@ function Package:addSkinPackage(skinPak)
           self.skin_specs[g][skin_name] = { --[[@as SkelSkinContent]]
             name = skin_name,
             path = pkg_path,
+            version = version,
             is_skel = true,
             files = arr.files,
             bg = arr.bg,
@@ -212,7 +229,7 @@ function Package:addSkinPackage(skinPak)
           }
         else
           for _, skin in ipairs(arr.skins) do
-            local skin_content = { name = skin, path = pkg_path, is_skel = false } ---@type SkinContent
+            local skin_content = { name = skin, path = pkg_path, version = version, is_skel = false } ---@type SkinContent
             if self.skin_specs[g][skin] then
               fk.qWarning("Warning: duplicated skin name: " .. skin .. " in extension " .. self.extensionName .. ". general: " .. g)
             end

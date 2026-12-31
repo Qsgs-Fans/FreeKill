@@ -234,16 +234,38 @@ static QString copyBackground(const QString &key, const QUrl &source,
   if (!source.isLocalFile() && source.scheme() != "content")
     return {};
 
-  QFile input(source.isLocalFile() ? source.toLocalFile()
-                                   : source.toString(QUrl::FullyEncoded));
-  if (!input.open(QIODevice::ReadOnly))
-    return {};
+  QFile input(source.isLocalFile() ? source.toLocalFile() : source.toString());
+  if (!input.open(QIODevice::ReadOnly)) {
+    if (!source.isLocalFile()) {
+      input.setFileName(source.toString(QUrl::FullyEncoded));
+      if (!input.open(QIODevice::ReadOnly))
+        return {};
+    } else {
+      return {};
+    }
+  }
 
   static const QHash<QString, QString> formats = {
-    {"image/jpeg", "jpg"}, {"image/png", "png"}, {"image/gif", "gif"},
-    {"image/webp", "webp"}, {"video/mp4", "mp4"}, {"video/webm", "webm"},
-    {"video/quicktime", "mov"}, {"video/x-matroska", "mkv"},
-    {"video/x-msvideo", "avi"}
+    {"image/jpeg", "jpg"}, {"image/pjpeg", "jpg"},
+    {"image/png", "png"}, {"image/apng", "png"},
+    {"image/gif", "gif"},
+    {"image/webp", "webp"},
+    {"image/bmp", "bmp"}, {"image/x-ms-bmp", "bmp"}, {"image/x-bmp", "bmp"},
+    {"image/heif", "heic"}, {"image/heic", "heic"},
+    {"image/heif-sequence", "heic"}, {"image/heic-sequence", "heic"},
+    {"image/avif", "avif"},
+    {"image/tiff", "tif"},
+    {"image/svg+xml", "svg"},
+    {"video/mp4", "mp4"}, {"video/x-m4v", "mp4"},
+    {"video/webm", "webm"},
+    {"video/quicktime", "mov"},
+    {"video/x-matroska", "mkv"}, {"video/matroska", "mkv"},
+    {"video/x-msvideo", "avi"}, {"video/vnd.avi", "avi"}, {"video/avi", "avi"},
+    {"video/3gpp", "3gp"}, {"video/3gpp2", "3gp"},
+    {"video/mpeg", "mpg"},
+    {"video/ogg", "ogv"},
+    {"video/x-flv", "flv"},
+    {"video/mp2t", "ts"}
   };
   // 部分文档提供者只支持顺序读取。首块既用于识别格式，也直接写入文件。
   const auto size = input.size();
@@ -252,7 +274,35 @@ static QString copyBackground(const QString &key, const QUrl &source,
   if (n <= 0)
     return {};
   const auto header = buffer.left(qMin<qint64>(n, 16384));
-  auto suffix = formats.value(QMimeDatabase().mimeTypeForData(header).name());
+  QMimeDatabase mimeDb;
+  auto suffix = formats.value(mimeDb.mimeTypeForData(header).name());
+  if (suffix.isEmpty())
+    suffix = formats.value(mimeDb.mimeTypeForUrl(source).name());
+  if (suffix.isEmpty()) {
+    // 兜底按常见文件头魔数识别，兼容部分安卓相册流
+    if (header.size() >= 3 && header.startsWith("\xFF\xD8\xFF"))
+      suffix = "jpg";
+    else if (header.size() >= 8 && header.startsWith("\x89PNG\r\n\x1A\n"))
+      suffix = "png";
+    else if (header.size() >= 6 && (header.startsWith("GIF87a") || header.startsWith("GIF89a")))
+      suffix = "gif";
+    else if (header.size() >= 12 && header.startsWith("RIFF") && header.mid(8, 4) == "WEBP")
+      suffix = "webp";
+    else if (header.size() >= 2 && header.startsWith("BM"))
+      suffix = "bmp";
+    else if (header.size() >= 12 && header.mid(4, 4) == "ftyp") {
+      const auto brand = header.mid(8, 4);
+      if (brand == "avif" || brand == "avis")
+        suffix = "avif";
+      else if (brand == "heic" || brand == "heix" || brand == "hevc" || brand == "hevx" ||
+               brand == "mif1" || brand == "msf1")
+        suffix = "heic";
+      else if (brand == "qt  ")
+        suffix = "mov";
+      else
+        suffix = "mp4";
+    }
+  }
   if (suffix == "mov" && header.mid(4, 4) == "ftyp" &&
       header.mid(8, 4) != "qt  ")
     suffix = "mp4";
@@ -276,7 +326,8 @@ static QString copyBackground(const QString &key, const QUrl &source,
       return {};
     n = input.read(buffer.data(), buffer.size());
   }
-  if (n < 0 || (size > 0 && output.pos() != size) || !output.commit())
+  if (n < 0 || output.pos() == 0 ||
+      (source.isLocalFile() && size > 0 && output.pos() != size) || !output.commit())
     return {};
   return QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded);
 }

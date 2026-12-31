@@ -506,6 +506,26 @@ QtObject {
     return String(file).split("/").map(encodeURIComponent).join("/");
   }
 
+  function normalizeSkinVersion(version) {
+    if (version === undefined || version === null) return "";
+    const s = String(version).trim().replace(/[^0-9A-Za-z._-]/g, "_");
+    return (s === "" || s === "1" || s === "v1") ? "" : s;
+  }
+
+  function skinAssetDir(skin) {
+    const type = skin.is_skel ? "skel" : "skins";
+    const hash = urlToBase62(skin.path);
+    const ver = normalizeSkinVersion(skin.version);
+    return ver ? `lunarltk/${type}/${hash}/v_${ver}/` : `lunarltk/${type}/${hash}/`;
+  }
+
+  function skinRemoteUrl(skin, fileName) {
+    const base = skin.path + encodeSkinPath(fileName);
+    const ver = normalizeSkinVersion(skin.version);
+    if (!ver) return base;
+    return base + (base.includes("?") ? "&" : "?") + "v=" + encodeURIComponent(ver);
+  }
+
   function getFullSkinPath(general, name) {
     if (!general || !name) return "";
     const skin = getSkinByName(general, name)
@@ -513,10 +533,10 @@ QtObject {
     if (skin.is_skel) return "";
 
     if (skin.path.startsWith("http")) {
-      const dest = `lunarltk/skins/${urlToBase62(skin.path)}/${skin.name}`;
+      const dest = `${skinAssetDir(skin)}${skin.name}`;
       const local = `${Cpp.path}/assets/${encodeSkinPath(dest)}`;
       if (Fs.resolveFile(local)) return local;
-      const remote = skin.path + encodeSkinPath(skin.name);
+      const remote = skinRemoteUrl(skin, skin.name);
       Fs.downloadFileToAssets(remote, dest);
       return remote;
     }
@@ -535,14 +555,14 @@ QtObject {
 
     let suc = true;
     if (isRemoteFile) {
-      const hash = urlToBase62(skin.path);
-      path = `${Cpp.path}/assets/lunarltk/skel/${hash}/`;
+      const dir = skinAssetDir(skin);
+      path = `${Cpp.path}/assets/${dir}`;
       for (const n of skin.files) {
         if (!Fs.resolveFile(path + encodeSkinPath(n))) {
           suc = false;
           Fs.downloadFileToAssets(
-          skin.path + encodeSkinPath(n),
-          `lunarltk/skel/${hash}/${n}`
+            skinRemoteUrl(skin, n),
+            `${dir}${n}`
           )
         }
       }

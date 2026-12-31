@@ -28,11 +28,13 @@
 ---@field name string
 ---@field is_skel boolean
 ---@field path string
+---@field version? string
 
 ---@class SkelSkinContent
 ---@field name string
 ---@field is_skel boolean
 ---@field path string
+---@field version? string
 ---@field files string[]
 ---@field bg? string
 ---@field body string
@@ -41,10 +43,12 @@
 ---@class SkinPackageContent
 ---@field enabled_generals string[]
 ---@field skins string[]
+---@field version? string|number
 
 ---@class SkelSkinPackageContent
 ---@field enabled_generals string[]
 ---@field skin_name string
+---@field version? string|number
 ---@field files string[]
 ---@field bg? string
 ---@field body string
@@ -53,6 +57,7 @@
 ---@class SkinPackageSpec
 ---@field path? string
 ---@field url? string -- 网络链接
+---@field version? string|number -- 可选版本号，更新皮肤资源时递增以触发客户端重新下载
 ---@field content SkinPackageContent[] | SkelSkinPackageContent[]
 
 ---@class SkinPackage : SkinPackageSpec, Object

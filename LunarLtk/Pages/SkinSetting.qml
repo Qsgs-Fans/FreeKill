@@ -156,16 +156,20 @@ W.PageBase {
 
   function downloadFile(file) {
     root.addLog(`${Lua.tr("Downloading: ")}${file.path + file.fileName}`);
-    Fs.downloadFileToAssets(file.path + Ltk.encodeSkinPath(file.fileName), file.dest);
+    Fs.downloadFileToAssets(file.url, file.dest);
   }
 
   function missingFiles(skin) {
     if (!/^https?:\/\//.test(skin.path)) return [];
-    const type = skin.is_skel ? "skel" : "skins";
-    const dir = `lunarltk/${type}/${Ltk.urlToBase62(skin.path)}/`;
+    const dir = Ltk.skinAssetDir(skin);
     const names = skin.is_skel ? skin.files : [skin.name];
     return names.filter(name => !Fs.resolveFile(`${Cpp.path}/assets/${dir}${Ltk.encodeSkinPath(name)}`))
-      .map(name => ({path: skin.path, fileName: name, dest: dir + name}));
+      .map(name => ({
+        path: skin.path,
+        fileName: name,
+        url: Ltk.skinRemoteUrl(skin, name),
+        dest: dir + name
+      }));
   }
 
   function generateFiles() {
@@ -197,8 +201,9 @@ W.PageBase {
       local full_paths = {}
       for g, v in pairs(Fk.skin_packages) do
         for skin, skin_data in pairs(v) do
-          if not table.contains(full_paths, skin_data.path + skin_data.name) then
-            table.insert(full_paths, skin_data.path + skin_data.name)
+          local key = tostring(skin_data.path) .. "|" .. tostring(skin_data.name) .. "|" .. tostring(skin_data.version or "")
+          if not table.contains(full_paths, key) then
+            table.insert(full_paths, key)
             table.insert(skins, skin_data)
           end
         end
