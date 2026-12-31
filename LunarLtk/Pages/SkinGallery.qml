@@ -1165,10 +1165,11 @@ Item {
         Layout.fillWidth: true
       }
 
-      // 关闭按钮（>= 40x40 点击区，吞掉点击事件防止穿透到底层大厅按钮）
+      // 关闭按钮（>= 40x40 点击区，吞掉点击事件防止穿透到底层大厅按钮；右留白避开边缘并相应缩短搜索框）
       Rectangle {
         implicitWidth: 40
         implicitHeight: 40
+        Layout.rightMargin: 48
         radius: 6
         color: closeMouse.pressed ? Config.selectedColor : Config.surface2Color
         border.color: gallery.borderColor

@@ -21,9 +21,15 @@ Flickable {
   readonly property string defaultRoomBg: Cpp.path + "/image/gamebg"
 
   function openMediaPicker(key, filters) {
-    fdialog.nameFilters = filters;
-    fdialog.configKey = key;
-    fdialog.open();
+    if (Qt.platform.os === "android" && (key === "lobbyBg" || key === "roomBg")
+        && typeof Backend.pickBackground === "function") {
+      Config.importingBackground = true;
+      Backend.pickBackground(key, Config[key], filters);
+      return;
+    }
+    // 每次独立选择，旧客户端获取地址失败时不沿用上次的文件。
+    const dialog = mediaPicker.createObject(root, { configKey: key, nameFilters: filters });
+    dialog.open();
   }
 
   component BgPreviewCard: Rectangle {
@@ -351,24 +357,32 @@ Flickable {
     }
   }
 
-  FileDialog {
-    id: fdialog
-    property string configKey
-    onAccepted: {
-      const background = configKey === "lobbyBg" || configKey === "roomBg";
-      if (background && (Qt.platform.os === "android" || Qt.platform.os === "ios")) {
-        if (typeof Backend.importBackground === "function") {
-          Config.importingBackground = true;
-          Backend.importBackground(configKey, selectedFile, Config[configKey]);
-          return;
+  Component {
+    id: mediaPicker
+    FileDialog {
+      required property string configKey
+      onRejected: destroy()
+      onAccepted: {
+        destroy()
+        const background = configKey === "lobbyBg" || configKey === "roomBg";
+        if (background && (Qt.platform.os === "android" || Qt.platform.os === "ios")) {
+          if (!selectedFile.toString()) {
+            App.showToast("未获取到文件地址，请从系统“文件”的内部存储中选择");
+            return;
+          }
+          if (typeof Backend.importBackground === "function") {
+            Config.importingBackground = true;
+            Backend.importBackground(configKey, selectedFile, Config[configKey]);
+            return;
+          }
+          if (selectedFile.toString().startsWith("content:")) {
+            App.showToast("请更新客户端后再导入手机背景");
+            return;
+          }
         }
-        if (selectedFile.toString().startsWith("content:")) {
-          App.showToast("请更新客户端后再导入手机背景");
-          return;
-        }
+        Config[configKey] = selectedFile.toString();
+        Config.saveConf();
       }
-      Config[configKey] = selectedFile.toString();
-      Config.saveConf();
     }
   }
 }

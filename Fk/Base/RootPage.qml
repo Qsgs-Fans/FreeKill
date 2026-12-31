@@ -29,6 +29,9 @@ W.PageBase {
   Connections {
     target: Backend
     ignoreUnknownSignals: true
+    function onBackgroundSelectionCanceled() {
+      Config.importingBackground = false;
+    }
     function onBackgroundImported(key, url) {
       Config.importingBackground = false;
       if (!url || (key !== "lobbyBg" && key !== "roomBg")) {

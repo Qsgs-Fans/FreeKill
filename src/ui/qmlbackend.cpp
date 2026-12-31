@@ -12,6 +12,7 @@
 #include <QNetworkRequest>
 #include <QDnsLookup>
 #include <QHash>
+#include <QFileDialog>
 #include <QImageReader>
 #include <QPointer>
 #include <QSaveFile>
@@ -475,6 +476,24 @@ static QString copyBackground(const QString &key, const QUrl &source,
       (source.isLocalFile() && size > 0 && output.pos() != size) || !output.commit())
     return {};
   return QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded);
+}
+
+void QmlBackend::pickBackground(const QString &key, const QUrl &current,
+                                const QStringList &filters) {
+  // Qt Quick FileDialog 会对相册的 content:// 地址做本地文件存在性检查。
+  // 直接接收系统选择器的 URL，不经过 QQmlFile::urlToLocalFileOrQrc。
+  auto *dialog = new QFileDialog;
+  dialog->setAttribute(Qt::WA_DeleteOnClose);
+  dialog->setAttribute(Qt::WA_QuitOnClose, false);
+  dialog->setAcceptMode(QFileDialog::AcceptOpen);
+  dialog->setFileMode(QFileDialog::ExistingFile);
+  dialog->setNameFilters(filters);
+  // 平台回调和对话框确认都可能发出 urlSelected，同一次选择只导入一次。
+  connect(dialog, &QFileDialog::urlSelected, this, [this, key, current](const QUrl &url) {
+    importBackground(key, url, current);
+  }, Qt::SingleShotConnection);
+  connect(dialog, &QDialog::rejected, this, &QmlBackend::backgroundSelectionCanceled);
+  dialog->open();
 }
 
 void QmlBackend::importBackground(const QString &key, const QUrl &source,

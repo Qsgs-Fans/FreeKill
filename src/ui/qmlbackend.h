@@ -40,6 +40,8 @@ public:
   QQmlApplicationEngine *getEngine() const;
   void setEngine(QQmlApplicationEngine *engine);
 
+  Q_INVOKABLE void pickBackground(const QString &key, const QUrl &current,
+                                  const QStringList &filters);
   Q_INVOKABLE void importBackground(const QString &key, const QUrl &source,
                                      const QUrl &current);
   Q_INVOKABLE void startServer(ushort port);
@@ -101,6 +103,7 @@ public:
   void setQuickStartConfig(const QVariantMap &config) { m_quickStartConfig = config; }
 
 signals:
+  void backgroundSelectionCanceled();
   void backgroundImported(const QString &key, const QString &url);
   void quickStartModeChanged();
   void notifyUI(const QString &command, const QVariant &data);
