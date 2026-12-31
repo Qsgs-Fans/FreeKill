@@ -3,6 +3,17 @@
 package org.notify.FreeKill;
 
 import java.util.*;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import android.content.ContentResolver;
+import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.net.Uri;
+import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.app.Activity;
 import android.view.View;
@@ -124,6 +135,149 @@ public class Helper {
       try {
         player.reset();
       } catch (Exception ignored) {
+      }
+    }
+  }
+
+  private static String sanitizeMeta(String s) {
+    if (s == null) return "";
+    return s.replace("|", "_").replace("\r", "").replace("\n", "").trim();
+  }
+
+  // 直接通过 Android ContentResolver.openInputStream 拷贝文件管理器/相册返回的 URI，
+  // 兼容不支持 openFileDescriptor 的国产文件管理器及虚拟文档提供者。
+  public static String CopyContentUri(String uriStr, String destPath) {
+    Activity activity = m_activity;
+    if (activity == null) {
+      return "ERR|activity is null";
+    }
+    if (uriStr == null || uriStr.isEmpty() || destPath == null || destPath.isEmpty()) {
+      return "ERR|empty uri or dest";
+    }
+
+    File dstFile = new File(destPath);
+    InputStream in = null;
+    OutputStream out = null;
+    try {
+      ContentResolver resolver = activity.getContentResolver();
+      Uri uri = Uri.parse(uriStr);
+      String scheme = uri.getScheme();
+
+      if (uriStr.startsWith("/")) {
+        in = new FileInputStream(new File(uriStr));
+      } else if ("file".equalsIgnoreCase(scheme)) {
+        String p = uri.getPath();
+        if (p == null || p.isEmpty()) {
+          return "ERR|empty file path";
+        }
+        in = new FileInputStream(new File(p));
+      } else {
+        in = resolver.openInputStream(uri);
+      }
+
+      if (in == null) {
+        return "ERR|openInputStream returned null";
+      }
+
+      File parent = dstFile.getParentFile();
+      if (parent != null && !parent.exists()) {
+        parent.mkdirs();
+      }
+
+      out = new FileOutputStream(dstFile);
+      byte[] buf = new byte[256 * 1024];
+      long total = 0;
+      int n;
+      while ((n = in.read(buf)) > 0) {
+        out.write(buf, 0, n);
+        total += n;
+      }
+      out.flush();
+
+      if (total <= 0) {
+        dstFile.delete();
+        return "ERR|empty stream";
+      }
+
+      String mime = "";
+      String displayName = "";
+      if (!uriStr.startsWith("/") && !"file".equalsIgnoreCase(scheme)) {
+        try {
+          String t = resolver.getType(uri);
+          if (t != null) mime = t;
+        } catch (Throwable ignored) {
+        }
+        Cursor cursor = null;
+        try {
+          cursor = resolver.query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null);
+          if (cursor != null && cursor.moveToFirst()) {
+            int idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+            if (idx >= 0) {
+              String name = cursor.getString(idx);
+              if (name != null) displayName = name;
+            }
+          }
+        } catch (Throwable ignored) {
+        } finally {
+          if (cursor != null) {
+            try {
+              cursor.close();
+            } catch (Throwable ignored) {
+            }
+          }
+        }
+      } else {
+        String p = uriStr.startsWith("/") ? uriStr : uri.getPath();
+        if (p != null) {
+          displayName = new File(p).getName();
+        }
+      }
+
+      return "OK|" + sanitizeMeta(mime) + "|" + sanitizeMeta(displayName);
+    } catch (Throwable e) {
+      if (dstFile.exists()) {
+        dstFile.delete();
+      }
+      return "ERR|" + e.getClass().getSimpleName() + ": " + e.getMessage();
+    } finally {
+      if (in != null) {
+        try {
+          in.close();
+        } catch (Throwable ignored) {
+        }
+      }
+      if (out != null) {
+        try {
+          out.close();
+        } catch (Throwable ignored) {
+        }
+      }
+    }
+  }
+
+  // 将 Android 原生支持但 Qt 插件未内置的图片格式（如 HEIC/HEIF/AVIF）转为 JPEG 以便 QML 显示。
+  public static boolean TranscodeImageToJpeg(String srcPath, String dstPath) {
+    Bitmap bmp = null;
+    OutputStream out = null;
+    try {
+      bmp = BitmapFactory.decodeFile(srcPath);
+      if (bmp == null) return false;
+      out = new FileOutputStream(dstPath);
+      boolean ok = bmp.compress(Bitmap.CompressFormat.JPEG, 92, out);
+      out.flush();
+      return ok;
+    } catch (Throwable e) {
+      new File(dstPath).delete();
+      return false;
+    } finally {
+      if (out != null) {
+        try {
+          out.close();
+        } catch (Throwable ignored) {
+        }
+      }
+      if (bmp != null) {
+        bmp.recycle();
       }
     }
   }

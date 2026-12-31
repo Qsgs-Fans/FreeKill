@@ -8,7 +8,7 @@ Item {
   property string source
   property string fallbackSource
   readonly property string path: source.split(/[?#]/)[0].toLowerCase()
-  readonly property bool video: /\.(mp4|webm|mov|mkv|avi)$/.test(path)
+  readonly property bool video: /\.(mp4|m4v|webm|mov|mkv|avi|3gp|mpg|ogv|flv|ts)$/.test(path)
   readonly property bool running: visible && Qt.application.state !== Qt.ApplicationHidden
                                   && Qt.application.state !== Qt.ApplicationSuspended
   signal failed()

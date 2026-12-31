@@ -12,10 +12,14 @@
 #include <QNetworkRequest>
 #include <QDnsLookup>
 #include <QHash>
+#include <QImageReader>
 #include <QPointer>
 #include <QSaveFile>
 #include <QMimeDatabase>
 #include <QStandardPaths>
+#ifdef Q_OS_ANDROID
+#include <QJniObject>
+#endif
 #include <QSslError>
 #include <QTimer>
 
@@ -226,25 +230,9 @@ void QmlBackend::setEngine(QQmlApplicationEngine *engine) {
   this->engine = engine;
 }
 
-// 手机文件选择器可能只授予临时读取权限，且文档 URI 不一定带扩展名。
-static QString copyBackground(const QString &key, const QUrl &source,
-                              const QUrl &current) {
-  if (key != "lobbyBg" && key != "roomBg")
-    return {};
-  if (!source.isLocalFile() && source.scheme() != "content")
-    return {};
-
-  QFile input(source.isLocalFile() ? source.toLocalFile() : source.toString());
-  if (!input.open(QIODevice::ReadOnly)) {
-    if (!source.isLocalFile()) {
-      input.setFileName(source.toString(QUrl::FullyEncoded));
-      if (!input.open(QIODevice::ReadOnly))
-        return {};
-    } else {
-      return {};
-    }
-  }
-
+static QString detectMediaSuffix(const QByteArray &header, const QUrl &source,
+                                 const QString &extraMime = {},
+                                 const QString &displayName = {}) {
   static const QHash<QString, QString> formats = {
     {"image/jpeg", "jpg"}, {"image/pjpeg", "jpg"},
     {"image/png", "png"}, {"image/apng", "png"},
@@ -267,53 +255,210 @@ static QString copyBackground(const QString &key, const QUrl &source,
     {"video/x-flv", "flv"},
     {"video/mp2t", "ts"}
   };
+  static const QHash<QString, QString> extMap = {
+    {"jpg", "jpg"}, {"jpeg", "jpg"}, {"jpe", "jpg"}, {"jfif", "jpg"},
+    {"png", "png"}, {"apng", "png"},
+    {"gif", "gif"}, {"webp", "webp"}, {"bmp", "bmp"},
+    {"heic", "heic"}, {"heif", "heic"}, {"avif", "avif"},
+    {"tif", "tif"}, {"tiff", "tif"}, {"svg", "svg"},
+    {"mp4", "mp4"}, {"m4v", "mp4"}, {"webm", "webm"},
+    {"mov", "mov"}, {"mkv", "mkv"}, {"avi", "avi"},
+    {"3gp", "3gp"}, {"3g2", "3gp"}, {"mpg", "mpg"},
+    {"mpeg", "mpg"}, {"ogv", "ogv"}, {"flv", "flv"}, {"ts", "ts"}
+  };
+
+  // 1. 优先按文件头魔数识别，最可靠且不受安卓 URI 无扩展名影响
+  QString suffix;
+  if (header.size() >= 3 && header.startsWith("\xFF\xD8\xFF"))
+    suffix = "jpg";
+  else if (header.size() >= 8 && header.startsWith("\x89PNG\r\n\x1A\n"))
+    suffix = "png";
+  else if (header.size() >= 6 && (header.startsWith("GIF87a") || header.startsWith("GIF89a")))
+    suffix = "gif";
+  else if (header.size() >= 12 && header.startsWith("RIFF") && header.mid(8, 4) == "WEBP")
+    suffix = "webp";
+  else if (header.size() >= 12 && header.startsWith("RIFF") && header.mid(8, 4) == "AVI ")
+    suffix = "avi";
+  else if (header.size() >= 2 && header.startsWith("BM"))
+    suffix = "bmp";
+  else if (header.size() >= 4 &&
+           (header.startsWith(QByteArray::fromRawData("II*\0", 4)) ||
+            header.startsWith(QByteArray::fromRawData("MM\0*", 4))))
+    suffix = "tif";
+  else if (header.size() >= 4 && header.startsWith("OggS"))
+    suffix = "ogv";
+  else if (header.size() >= 3 && header.startsWith("FLV"))
+    suffix = "flv";
+  else if (header.size() >= 12 && header.mid(4, 4) == "ftyp") {
+    const auto brand = header.mid(8, 4);
+    if (brand == "avif" || brand == "avis")
+      suffix = "avif";
+    else if (brand == "heic" || brand == "heix" || brand == "hevc" || brand == "hevx" ||
+             brand == "mif1" || brand == "msf1")
+      suffix = "heic";
+    else if (brand == "qt  ")
+      suffix = "mov";
+    else
+      suffix = "mp4";
+  }
+
+  // 2. QMimeDatabase 按数据内容 / Android ContentResolver MIME / 原始文件名 / URL 逐级兜底
+  QMimeDatabase mimeDb;
+  if (suffix.isEmpty())
+    suffix = formats.value(mimeDb.mimeTypeForData(header).name());
+  if (suffix.isEmpty() && !extraMime.isEmpty())
+    suffix = formats.value(extraMime.section(';', 0, 0).trimmed().toLower());
+  if (suffix.isEmpty() && !displayName.isEmpty()) {
+    suffix = formats.value(mimeDb.mimeTypeForFile(displayName, QMimeDatabase::MatchExtension).name());
+    if (suffix.isEmpty())
+      suffix = extMap.value(QFileInfo(displayName).suffix().toLower());
+  }
+  if (suffix.isEmpty())
+    suffix = formats.value(mimeDb.mimeTypeForUrl(source).name());
+  if (suffix.isEmpty())
+    suffix = extMap.value(QFileInfo(source.path()).suffix().toLower());
+  if (suffix == "mov" && header.size() >= 12 && header.mid(4, 4) == "ftyp" &&
+      header.mid(8, 4) != "qt  ")
+    suffix = "mp4";
+  return suffix;
+}
+
+// 手机文件选择器可能只授予临时读取权限，且文档 URI 不一定带扩展名。
+static QString copyBackground(const QString &key, const QUrl &source,
+                              const QUrl &current) {
+  if (key != "lobbyBg" && key != "roomBg")
+    return {};
+  if (!source.isLocalFile() && source.scheme() != "content" &&
+      !(source.scheme().isEmpty() && !source.path().isEmpty())) {
+    qWarning() << "[importBackground] unsupported url scheme:" << source;
+    return {};
+  }
+
+  const auto base = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+  if (base.isEmpty())
+    return {};
+  QDir dir(base + "/backgrounds");
+  if (!dir.mkpath("."))
+    return {};
+
+#ifdef Q_OS_ANDROID
+  // 安卓优先通过 Java ContentResolver.openInputStream 拷贝到私有临时文件，
+  // 绕过 QFile(QAndroidContentFileEngine) 依赖 openFileDescriptor 导致部分文件管理器失败的问题。
+  {
+    const QString tmpPath = dir.filePath(
+        QStringLiteral(".%1-%2.tmp").arg(key).arg(QRandomGenerator::global()->generate()));
+    QStringList candidates;
+    auto addCandidate = [&candidates](const QString &s) {
+      if (!s.isEmpty() && !candidates.contains(s))
+        candidates.append(s);
+    };
+    addCandidate(source.toString(QUrl::None));
+    addCandidate(source.toString(QUrl::FullyEncoded));
+    addCandidate(source.toString());
+    if (source.isLocalFile())
+      addCandidate(source.toLocalFile());
+
+    QString copyResult;
+    for (const QString &cand : candidates) {
+      QFile::remove(tmpPath);
+      copyResult = QJniObject::callStaticObjectMethod(
+          "org/notify/FreeKill/Helper",
+          "CopyContentUri",
+          "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+          QJniObject::fromString(cand).object<jstring>(),
+          QJniObject::fromString(tmpPath).object<jstring>()).toString();
+      if (copyResult.startsWith("OK|"))
+        break;
+    }
+
+    if (copyResult.startsWith("OK|")) {
+      const QStringList parts = copyResult.split('|');
+      const QString androidMime = parts.size() > 1 ? parts[1] : QString();
+      const QString displayName = parts.size() > 2 ? parts[2] : QString();
+
+      QByteArray header;
+      QFile tmpFile(tmpPath);
+      if (tmpFile.open(QIODevice::ReadOnly)) {
+        header = tmpFile.read(16384);
+        tmpFile.close();
+      }
+      QString suffix = detectMediaSuffix(header, source, androidMime, displayName);
+      if (suffix.isEmpty()) {
+        qWarning() << "[importBackground] unrecognized media format. mime:" << androidMime
+                   << "name:" << displayName << "source:" << source;
+        QFile::remove(tmpPath);
+        return {};
+      }
+
+      QString readyPath = tmpPath;
+      if ((suffix == "heic" || suffix == "avif") &&
+          !QImageReader::supportedImageFormats().contains(suffix.toLatin1())) {
+        const QString jpgTmp = tmpPath + ".jpg";
+        jboolean ok = QJniObject::callStaticMethod<jboolean>(
+            "org/notify/FreeKill/Helper",
+            "TranscodeImageToJpeg",
+            "(Ljava/lang/String;Ljava/lang/String;)Z",
+            QJniObject::fromString(tmpPath).object<jstring>(),
+            QJniObject::fromString(jpgTmp).object<jstring>());
+        if (ok && QFileInfo::exists(jpgTmp)) {
+          QFile::remove(tmpPath);
+          readyPath = jpgTmp;
+          suffix = "jpg";
+        } else {
+          QFile::remove(jpgTmp);
+        }
+      }
+
+      auto path = dir.filePath(key + "-0." + suffix);
+      if (current.toLocalFile() == path)
+        path = dir.filePath(key + "-1." + suffix);
+      QFile::remove(path);
+      if (!QFile::rename(readyPath, path)) {
+        qWarning() << "[importBackground] rename failed:" << readyPath << "->" << path;
+        QFile::remove(readyPath);
+        return {};
+      }
+      return QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded);
+    }
+    QFile::remove(tmpPath);
+    qWarning() << "[importBackground] Android CopyContentUri failed:" << copyResult
+               << "source:" << source;
+  }
+#endif
+
+  QFile input(source.isLocalFile() ? source.toLocalFile() : source.toString(QUrl::None));
+  if (!input.open(QIODevice::ReadOnly)) {
+    if (!source.isLocalFile()) {
+      input.setFileName(source.toString(QUrl::FullyEncoded));
+      if (!input.open(QIODevice::ReadOnly)) {
+        input.setFileName(source.toString());
+        if (!input.open(QIODevice::ReadOnly)) {
+          qWarning() << "[importBackground] QFile open failed:" << source << input.errorString();
+          return {};
+        }
+      }
+    } else {
+      qWarning() << "[importBackground] local QFile open failed:" << source << input.errorString();
+      return {};
+    }
+  }
+
   // 部分文档提供者只支持顺序读取。首块既用于识别格式，也直接写入文件。
   const auto size = input.size();
   QByteArray buffer(256 * 1024, Qt::Uninitialized);
   auto n = input.read(buffer.data(), buffer.size());
-  if (n <= 0)
+  if (n <= 0) {
+    qWarning() << "[importBackground] read failed or empty:" << source;
     return {};
-  const auto header = buffer.left(qMin<qint64>(n, 16384));
-  QMimeDatabase mimeDb;
-  auto suffix = formats.value(mimeDb.mimeTypeForData(header).name());
-  if (suffix.isEmpty())
-    suffix = formats.value(mimeDb.mimeTypeForUrl(source).name());
-  if (suffix.isEmpty()) {
-    // 兜底按常见文件头魔数识别，兼容部分安卓相册流
-    if (header.size() >= 3 && header.startsWith("\xFF\xD8\xFF"))
-      suffix = "jpg";
-    else if (header.size() >= 8 && header.startsWith("\x89PNG\r\n\x1A\n"))
-      suffix = "png";
-    else if (header.size() >= 6 && (header.startsWith("GIF87a") || header.startsWith("GIF89a")))
-      suffix = "gif";
-    else if (header.size() >= 12 && header.startsWith("RIFF") && header.mid(8, 4) == "WEBP")
-      suffix = "webp";
-    else if (header.size() >= 2 && header.startsWith("BM"))
-      suffix = "bmp";
-    else if (header.size() >= 12 && header.mid(4, 4) == "ftyp") {
-      const auto brand = header.mid(8, 4);
-      if (brand == "avif" || brand == "avis")
-        suffix = "avif";
-      else if (brand == "heic" || brand == "heix" || brand == "hevc" || brand == "hevx" ||
-               brand == "mif1" || brand == "msf1")
-        suffix = "heic";
-      else if (brand == "qt  ")
-        suffix = "mov";
-      else
-        suffix = "mp4";
-    }
   }
-  if (suffix == "mov" && header.mid(4, 4) == "ftyp" &&
-      header.mid(8, 4) != "qt  ")
-    suffix = "mp4";
-  const auto base = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-  if (suffix.isEmpty() || base.isEmpty())
+  const auto header = buffer.left(qMin<qint64>(n, 16384));
+  const auto suffix = detectMediaSuffix(header, source);
+  if (suffix.isEmpty()) {
+    qWarning() << "[importBackground] unrecognized media format:" << source;
     return {};
+  }
 
   // 交替写入两个位置，换同名文件时也会刷新，写入失败不影响正在使用的背景。
-  QDir dir(base + "/backgrounds");
-  if (!dir.mkpath("."))
-    return {};
   auto path = dir.filePath(key + "-0." + suffix);
   if (current.toLocalFile() == path)
     path = dir.filePath(key + "-1." + suffix);
