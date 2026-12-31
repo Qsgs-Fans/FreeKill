@@ -324,24 +324,30 @@ static QString detectMediaSuffix(const QByteArray &header, const QUrl &source,
   return suffix;
 }
 
+struct BackgroundImportResult {
+  QString url;
+  QString error;
+};
+
 // 手机文件选择器可能只授予临时读取权限，且文档 URI 不一定带扩展名。
-static QString copyBackground(const QString &key, const QUrl &source,
-                              const QUrl &current) {
+static BackgroundImportResult copyBackground(const QString &key, const QUrl &source,
+                                             const QUrl &current) {
   if (key != "lobbyBg" && key != "roomBg")
-    return {};
+    return {{}, QStringLiteral("无效的背景配置键: %1").arg(key)};
   if (!source.isLocalFile() && source.scheme() != "content" &&
       !(source.scheme().isEmpty() && !source.path().isEmpty())) {
     qWarning() << "[importBackground] unsupported url scheme:" << source;
-    return {};
+    return {{}, QStringLiteral("不支持的地址协议: %1").arg(source.scheme())};
   }
 
   const auto base = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
   if (base.isEmpty())
-    return {};
+    return {{}, QStringLiteral("无法获取应用数据目录")};
   QDir dir(base + "/backgrounds");
   if (!dir.mkpath("."))
-    return {};
+    return {{}, QStringLiteral("无法创建背景存储目录")};
 
+  QString androidCopyErr;
 #ifdef Q_OS_ANDROID
   // 安卓优先通过 Java ContentResolver.openInputStream 拷贝到私有临时文件，
   // 绕过 QFile(QAndroidContentFileEngine) 依赖 openFileDescriptor 导致部分文件管理器失败的问题。
@@ -353,7 +359,10 @@ static QString copyBackground(const QString &key, const QUrl &source,
       if (!s.isEmpty() && !candidates.contains(s))
         candidates.append(s);
     };
-    addCandidate(source.toString(QUrl::None));
+    const QString rawNone = source.toString(QUrl::None);
+    addCandidate(rawNone);
+    if (rawNone.contains(QLatin1String("%25")))
+      addCandidate(QUrl::fromPercentEncoding(rawNone.toUtf8()));
     addCandidate(source.toString(QUrl::FullyEncoded));
     addCandidate(source.toString());
     if (source.isLocalFile())
@@ -388,7 +397,8 @@ static QString copyBackground(const QString &key, const QUrl &source,
         qWarning() << "[importBackground] unrecognized media format. mime:" << androidMime
                    << "name:" << displayName << "source:" << source;
         QFile::remove(tmpPath);
-        return {};
+        return {{}, QStringLiteral("无法识别格式(mime=%1, name=%2, head=%3)")
+                        .arg(androidMime, displayName, QString::fromLatin1(header.left(12).toHex()))};
       }
 
       QString readyPath = tmpPath;
@@ -417,12 +427,13 @@ static QString copyBackground(const QString &key, const QUrl &source,
       if (!QFile::rename(readyPath, path)) {
         qWarning() << "[importBackground] rename failed:" << readyPath << "->" << path;
         QFile::remove(readyPath);
-        return {};
+        return {{}, QStringLiteral("保存背景文件失败(rename)")};
       }
-      return QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded);
+      return {QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded), {}};
     }
     QFile::remove(tmpPath);
-    qWarning() << "[importBackground] Android CopyContentUri failed:" << copyResult
+    androidCopyErr = copyResult.isEmpty() ? QStringLiteral("JNI调用返回空") : copyResult;
+    qWarning() << "[importBackground] Android CopyContentUri failed:" << androidCopyErr
                << "source:" << source;
   }
 #endif
@@ -435,12 +446,18 @@ static QString copyBackground(const QString &key, const QUrl &source,
         input.setFileName(source.toString());
         if (!input.open(QIODevice::ReadOnly)) {
           qWarning() << "[importBackground] QFile open failed:" << source << input.errorString();
-          return {};
+          const QString err = androidCopyErr.isEmpty()
+              ? QStringLiteral("无法读取文件(%1)").arg(input.errorString())
+              : QStringLiteral("%1 | QFile:%2").arg(androidCopyErr, input.errorString());
+          return {{}, err};
         }
       }
     } else {
       qWarning() << "[importBackground] local QFile open failed:" << source << input.errorString();
-      return {};
+      const QString err = androidCopyErr.isEmpty()
+          ? QStringLiteral("无法读取本地文件(%1)").arg(input.errorString())
+          : QStringLiteral("%1 | QFile:%2").arg(androidCopyErr, input.errorString());
+      return {{}, err};
     }
   }
 
@@ -450,13 +467,13 @@ static QString copyBackground(const QString &key, const QUrl &source,
   auto n = input.read(buffer.data(), buffer.size());
   if (n <= 0) {
     qWarning() << "[importBackground] read failed or empty:" << source;
-    return {};
+    return {{}, QStringLiteral("读取文件内容为空")};
   }
   const auto header = buffer.left(qMin<qint64>(n, 16384));
   const auto suffix = detectMediaSuffix(header, source);
   if (suffix.isEmpty()) {
     qWarning() << "[importBackground] unrecognized media format:" << source;
-    return {};
+    return {{}, QStringLiteral("无法识别格式(head=%1)").arg(QString::fromLatin1(header.left(12).toHex()))};
   }
 
   // 交替写入两个位置，换同名文件时也会刷新，写入失败不影响正在使用的背景。
@@ -466,16 +483,16 @@ static QString copyBackground(const QString &key, const QUrl &source,
 
   QSaveFile output(path);
   if (!output.open(QIODevice::WriteOnly))
-    return {};
+    return {{}, QStringLiteral("无法写入背景文件(%1)").arg(output.errorString())};
   while (n > 0) {
     if (output.write(buffer.constData(), n) != n)
-      return {};
+      return {{}, QStringLiteral("写入背景数据中断")};
     n = input.read(buffer.data(), buffer.size());
   }
   if (n < 0 || output.pos() == 0 ||
       (source.isLocalFile() && size > 0 && output.pos() != size) || !output.commit())
-    return {};
-  return QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded);
+    return {{}, QStringLiteral("提交背景文件失败")};
+  return {QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded), {}};
 }
 
 void QmlBackend::pickBackground(const QString &key, const QUrl &current,
@@ -499,9 +516,10 @@ void QmlBackend::pickBackground(const QString &key, const QUrl &current,
 void QmlBackend::importBackground(const QString &key, const QUrl &source,
                                   const QUrl &current) {
   // 大视频放到工作线程复制，结果由常驻页面接收，关闭设置页不打断导入。
-  auto watcher = new QFutureWatcher<QString>(this);
-  connect(watcher, &QFutureWatcher<QString>::finished, this, [this, watcher, key] {
-    emit backgroundImported(key, watcher->result());
+  auto watcher = new QFutureWatcher<BackgroundImportResult>(this);
+  connect(watcher, &QFutureWatcher<BackgroundImportResult>::finished, this, [this, watcher, key] {
+    const auto res = watcher->result();
+    emit backgroundImported(key, res.url, res.error);
     watcher->deleteLater();
   });
   watcher->setFuture(QtConcurrent::run(copyBackground, key, source, current));

@@ -104,7 +104,8 @@ public:
 
 signals:
   void backgroundSelectionCanceled();
-  void backgroundImported(const QString &key, const QString &url);
+  void backgroundImported(const QString &key, const QString &url,
+                          const QString &error = QString());
   void quickStartModeChanged();
   void notifyUI(const QString &command, const QVariant &data);
   void assetsDownloadFinished(bool ok, const QString &path,

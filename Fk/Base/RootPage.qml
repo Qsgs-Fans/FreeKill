@@ -32,10 +32,10 @@ W.PageBase {
     function onBackgroundSelectionCanceled() {
       Config.importingBackground = false;
     }
-    function onBackgroundImported(key, url) {
+    function onBackgroundImported(key, url, error) {
       Config.importingBackground = false;
       if (!url || (key !== "lobbyBg" && key !== "roomBg")) {
-        App.showToast("背景导入失败，请检查文件格式和存储空间");
+        App.showToast(error ? ("背景导入失败：" + error) : "背景导入失败，请检查文件格式和存储空间");
         return;
       }
       Config[key] = url;

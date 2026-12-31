@@ -9,6 +9,7 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import android.content.ContentResolver;
+import android.content.res.AssetFileDescriptor;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -172,11 +173,26 @@ public class Helper {
         }
         in = new FileInputStream(new File(p));
       } else {
-        in = resolver.openInputStream(uri);
-      }
-
-      if (in == null) {
-        return "ERR|openInputStream returned null";
+        Throwable openErr = null;
+        try {
+          in = resolver.openInputStream(uri);
+        } catch (Throwable t) {
+          openErr = t;
+        }
+        if (in == null) {
+          try {
+            AssetFileDescriptor afd = resolver.openAssetFileDescriptor(uri, "r");
+            if (afd != null) {
+              in = afd.createInputStream();
+            }
+          } catch (Throwable t) {
+            if (openErr == null) openErr = t;
+          }
+        }
+        if (in == null) {
+          if (openErr != null) throw openErr;
+          return "ERR|openInputStream returned null";
+        }
       }
 
       File parent = dstFile.getParentFile();
