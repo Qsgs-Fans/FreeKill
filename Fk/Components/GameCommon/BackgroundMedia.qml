@@ -16,6 +16,7 @@ Item {
 
   Image {
     anchors.fill: parent
+    z: 1
     fillMode: Image.PreserveAspectCrop
     source: visible ? root.fallbackSource : ""
     visible: !media.item || !media.item.ready
@@ -47,6 +48,7 @@ Item {
     AnimatedImage {
       readonly property bool ready: status === Image.Ready
       cache: false
+      playing: root.running
       paused: !root.running
       fillMode: Image.PreserveAspectCrop
       source: root.source
@@ -59,17 +61,31 @@ Item {
     VideoOutput {
       id: output
       readonly property bool ready: player.hasVideo && player.error === MediaPlayer.NoError
-      visible: ready
       fillMode: VideoOutput.PreserveAspectCrop
       MediaPlayer {
         id: player
         source: root.source
         videoOutput: output
         loops: MediaPlayer.Infinite
+
+        function ensurePlay() {
+          if (root.running && source.toString() !== "" && playbackState !== MediaPlayer.PlayingState) {
+            play();
+          }
+        }
+
+        Component.onCompleted: ensurePlay()
+        Component.onDestruction: {
+          stop();
+          source = "";
+        }
+        onSourceChanged: ensurePlay()
+        onHasVideoChanged: if (hasVideo) ensurePlay()
         onMediaStatusChanged: {
-          if (mediaStatus === MediaPlayer.LoadedMedia) {
-            if (hasVideo) play();
-            else root.failed();
+          if (mediaStatus === MediaPlayer.LoadedMedia || mediaStatus === MediaPlayer.BufferedMedia) {
+            ensurePlay();
+          } else if (mediaStatus === MediaPlayer.InvalidMedia) {
+            root.failed();
           }
         }
         onErrorOccurred: root.failed()
