@@ -315,7 +315,7 @@ W.PageBase {
   Connections {
     target: Mediator
     function onCommandGot(sender, command, data) {
-      let error = !["TitleProfile", "PlayerTitle", "PlayerTitlesSnapshot", "AchievementProfile", "TitleGranted", "CloudBanSchemes", "RoomInviteSettings", "RoomInvitePlayers", "RoomInviteResult", "RoomInvitation", "RoomInvitationClosed"].includes(command);
+      let error = !["TitleProfile", "PlayerTitle", "PlayerTitlesSnapshot", "AchievementProfile", "TitleGranted", "CloudBanSchemes", "CloudBanSchemeLimits", "RoomInviteSettings", "RoomInvitePlayers", "RoomInviteResult", "RoomInvitation", "RoomInvitationClosed"].includes(command);
       if (root.canHandleCommand(command)) {
         root.handleCommand(sender, command, data);
         error = false;

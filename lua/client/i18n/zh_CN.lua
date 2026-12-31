@@ -238,6 +238,7 @@ Fk:loadTranslationTable {
   ["More"] = "更多操作",
   ["Syncing schemes"] = "正在同步…",
   ["Cloud unavailable"] = "云端禁将未开启",
+  ["Cloud ban scheme too large"] = "方案超出云端容量，原槽位未更改。请使用本地方案。",
   ["Cloud name too long"] = "云端方案名最多 64 字节，约 21 个汉字",
   ["Edit bans in Generals Overview"] = "在「武将一览」中调整禁将",
   ["No banned generals"] = "暂无禁用武将",

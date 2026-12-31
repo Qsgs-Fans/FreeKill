@@ -38,6 +38,8 @@ Item {
         Config.applyGeneralUpdates(data);
       } else if (command === "TitleProfile") {
         Config.applyTitleProfile(data);
+      } else if (command === "CloudBanSchemeLimits") {
+        Config.applyCloudBanLimits(data);
       } else if (command === "CloudBanSchemes") {
         Config.applyCloudBanSchemes(data);
       } else if (command === "TitleGranted") {

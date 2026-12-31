@@ -51,7 +51,8 @@ ClientCallback = function(_self, command, jsonData, isRequest)
     command == "RoomInviteSettings" or command == "RoomInvitePlayers" or
     command == "RoomInviteResult" or command == "RoomInvitation" or command == "RoomInvitationClosed" or
     command == "TitleProfile" or command == "TitleGranted" or
-    command == "AchievementProfile" or command == "CloudBanSchemes"
+    command == "AchievementProfile" or command == "CloudBanSchemes" or
+    command == "CloudBanSchemeLimits"
   if self.replaying and live_session_message then return end
   if self.recording and not live_session_message then
     table.insert(self.record, {math.floor(os.getms() / 1000), isRequest, command, jsonData})

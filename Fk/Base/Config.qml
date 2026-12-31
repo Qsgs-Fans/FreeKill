@@ -174,6 +174,13 @@ QtObject {
   // Cloud ban schemes belong strictly to the authenticated server session (up to 3 slots)
   // and never overwrite local disableSchemes in freekill.client.config.json.
   readonly property int maxCloudBanSlots: 3
+  // 单机和未下发容量的旧服使用默认值，连接到新服时以服务端为准。
+  readonly property var defaultCloudBanLimits: ({
+    maxPackagesPerMap: 1024, maxCardPackages: 1024,
+    maxWhitelistPerPackage: 1024, maxBlacklistPerPackage: 1024,
+    maxTotalEntries: 16384, maxSchemeKiB: 256
+  })
+  property var cloudBanLimits: defaultCloudBanLimits
   property bool cloudBanSupported: false
   property bool cloudBanPending: false
   property bool usingCloudScheme: false
@@ -229,49 +236,58 @@ QtObject {
     };
   }
 
+  function applyCloudBanLimits(raw) {
+    if (!raw || typeof raw !== "object") return;
+    const next = {};
+    for (const key of Object.keys(defaultCloudBanLimits)) {
+      const value = raw[key];
+      if (!Number.isSafeInteger(value) || value <= 0) return;
+      next[key] = value;
+    }
+    cloudBanLimits = next;
+  }
+
+  // 仅云端写入受 BanSchemeStore 的数量限制。超限时保留原槽位，不截取前一部分。
+  function fitsCloudBanLimits(s) {
+    const limits = cloudBanLimits;
+    const white = Object.values(s.banPkg);
+    const black = Object.values(s.normalPkg);
+    if (white.length > limits.maxPackagesPerMap || black.length > limits.maxPackagesPerMap
+        || s.banCardPkg.length > limits.maxCardPackages
+        || white.some(ids => ids.length > limits.maxWhitelistPerPackage)
+        || black.some(ids => ids.length > limits.maxBlacklistPerPackage))
+      return false;
+    const entries = white.concat(black).reduce((n, ids) => n + 1 + ids.length, s.banCardPkg.length);
+    if (entries > limits.maxTotalEntries) return false;
+    // ID 只包含 ASCII，补上中文等方案名在 UTF-8 下多占的字节。
+    const name = s.name || "";
+    const nameBytes = encodeURIComponent(name).replace(/%../g, "_").length;
+    return JSON.stringify(s).length + nameBytes - name.length <= limits.maxSchemeKiB * 1024;
+  }
+
   function cloneBanScheme(s) {
     if (!s || typeof s !== "object" || Array.isArray(s)) return emptyBanScheme("");
-    const cleanIdList = (arr, limit) => {
-      if (!Array.isArray(arr)) return [];
-      const out = [];
-      const seen = {};
-      for (const item of arr) {
-        if (out.length >= limit) break;
-        if (validBanIdent(item) && !seen[item]) {
-          seen[item] = true;
-          out.push(item);
-        }
-      }
-      return out;
-    };
+    const cleanIdList = arr => Array.isArray(arr)
+      ? [...new Set(arr.filter(id => validBanIdent(id)))] : [];
     const banPkg = {};
     if (s.banPkg && typeof s.banPkg === "object" && !Array.isArray(s.banPkg)) {
-      let pkgCount = 0;
       for (const k of Object.keys(s.banPkg)) {
-        if (pkgCount >= 256) break;
-        if (!validBanIdent(k)) continue;
-        banPkg[k] = cleanIdList(s.banPkg[k], 512);
-        pkgCount += 1;
+        if (validBanIdent(k)) banPkg[k] = cleanIdList(s.banPkg[k]);
       }
     }
     const normalPkg = {};
     if (s.normalPkg && typeof s.normalPkg === "object" && !Array.isArray(s.normalPkg)) {
-      let pkgCount = 0;
       for (const k of Object.keys(s.normalPkg)) {
-        if (pkgCount >= 256) break;
         if (!validBanIdent(k) || Object.prototype.hasOwnProperty.call(banPkg, k)) continue;
-        const list = cleanIdList(s.normalPkg[k], 1024);
-        if (list.length > 0) {
-          normalPkg[k] = list;
-          pkgCount += 1;
-        }
+        const list = cleanIdList(s.normalPkg[k]);
+        if (list.length > 0) normalPkg[k] = list;
       }
     }
     return {
       name: sanitizeBanName(s.name),
       banPkg: banPkg,
       normalPkg: normalPkg,
-      banCardPkg: cleanIdList(s.banCardPkg, 128)
+      banCardPkg: cleanIdList(s.banCardPkg)
     };
   }
 
@@ -297,6 +313,7 @@ QtObject {
   }
 
   function resetCloudBanSession() {
+    cloudBanLimits = defaultCloudBanLimits;
     usingCloudScheme = false;
     cloudBanSupported = false;
     cloudBanPending = false;
@@ -357,6 +374,10 @@ QtObject {
     if (slot < 1 || slot > maxCloudBanSlots) return false;
     if ((!cloudBanSupported && !consoleStartRequested) || cloudBanPending) return false;
     const payload = cloneBanScheme(schemeObj);
+    if (!fitsCloudBanLimits(payload)) {
+      App.showToast(Lua.tr("Cloud ban scheme too large"));
+      return false;
+    }
     if (consoleStartRequested) return consoleBanSchemes("save", slot, payload);
     cloudBanPending = true;
     cloudBanRequestTimer.restart();
@@ -378,6 +399,7 @@ QtObject {
     const d = JSON.parse(JSON.stringify(data || {}));
     cloudBanPending = false;
     cloudBanRequestTimer.stop();
+    if (d.limits) applyCloudBanLimits(d.limits);
     cloudBanSupported = (d.supported === true);
 
     const nextSlots = [];

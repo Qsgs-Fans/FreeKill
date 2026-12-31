@@ -98,6 +98,7 @@ Fk:loadTranslationTable({
   ["Whitelist_Generals"] = "Allowed generals",
   ["Edit bans in Generals Overview"] = "Edit bans in Characters",
   ["No exceptions"] = "No allowed generals",
+  ["Cloud ban scheme too large"] = "This scheme exceeds cloud limits. The slot is unchanged. Use a local scheme instead.",
   ["Cloud name too long"] = "Cloud scheme names can be up to 64 bytes.",
   ["Upload to Cloud"] = "Upload to Cloud",
   ["Upload to Slot"] = "Save to Slot",
