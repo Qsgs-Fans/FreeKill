@@ -830,10 +830,23 @@ Item {
           }
         }
 
-        Item {
+        ColumnLayout {
+          id: chatPage
+          spacing: 0
+          ChatChannels {
+            id: roomChannels
+            localLabel: "房内"
+            Layout.fillWidth: true
+            Layout.leftMargin: 10
+            Layout.rightMargin: 10
+            Layout.topMargin: 6
+          }
           AvatarChatBox {
             id: chat
-            anchors.fill: parent
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            globalChannel: GlobalChat.available && roomChannels.globalSelected
+            channelActive: chatPage.SwipeView.isCurrentItem && roomDrawer.visible
           }
         }
 

@@ -7,6 +7,13 @@ Item {
   signal commandGot(variant sender, string command, variant data)
 
   Connections {
+    target: GlobalChat
+    function onSendRequested(text) {
+      Cpp.notifyServer("GlobalChat", { msg: text });
+    }
+  }
+
+  Connections {
     target: Backend
     function onNotifyUI(command, data) {
       if (command === "Setup") {
@@ -63,15 +70,22 @@ Item {
   }
 
   function notify(sender, command, data) {
+    if (command === "GlobalChat") {
+      GlobalChat.receive(data);
+      return;
+    }
     // Entering the lobby also clears old pages, while retaining the authenticated session.
     if (command === "BackToStart" && !(data && data.preserveSession === true)) {
+      GlobalChat.reset();
       Config.resetGeneralUpdates(0);
       RoomInvites.reset();
     } else if (command === "Setup") {
       const accountId = Math.floor(data[0] || 0);
       // A seated/observing transition also sends Setup for the same account.
-      if (accountId > 0 && RoomInvites.accountId > 0 && RoomInvites.accountId !== accountId)
+      if (accountId > 0 && RoomInvites.accountId > 0 && RoomInvites.accountId !== accountId) {
+        GlobalChat.reset();
         RoomInvites.reset();
+      }
       if (accountId > 0) RoomInvites.accountId = accountId;
     } else if (command === "EnterRoom") RoomInvites.setRoom(true);
     else if (command === "EnterLobby") RoomInvites.setRoom(false);
@@ -80,6 +94,7 @@ Item {
       RoomInvites.reset();
       RoomInvites.accountId = accountId;
       const features = JSON.parse(JSON.stringify(data[2] || []));
+      GlobalChat.supported = Array.isArray(features) && features.includes("GlobalChat");
       RoomInvites.supported = Array.isArray(features) && features.includes("RoomInvitations");
     } else if (command.startsWith("RoomInvite") || command === "RoomInvitation" || command === "RoomInvitationClosed") {
       RoomInvites.handle(command, data);

@@ -22,7 +22,28 @@ ListView {
     anchors.bottom: root.bottom
   }
 
-  model: ListModel { id: logModel }
+  property bool globalChannel: false
+  property bool channelActive: true
+  readonly property bool readingGlobal: globalChannel && channelActive && visible
+  onReadingGlobalChanged: if (readingGlobal) GlobalChat.unread = false
+  onGlobalChannelChanged: Qt.callLater(scrollToLatest)
+
+  function scrollToLatest() {
+    currentIndex = count - 1;
+    positionViewAtEnd();
+  }
+
+  Connections {
+    target: GlobalChat
+    function onArrived() {
+      if (!root.globalChannel) return;
+      if (root.readingGlobal) GlobalChat.unread = false;
+      if (root.currentIndex >= root.count - 2) root.currentIndex = root.count - 1;
+    }
+  }
+
+  ListModel { id: logModel }
+  model: root.globalChannel ? GlobalChat.messages : logModel
   delegate: Rectangle {
     width: root.width
     height: childrenRect.height
@@ -51,19 +72,19 @@ ListView {
 
   Button {
     text: Lua.tr("Return to Bottom")
-    visible: root.currentIndex !== logModel.count - 1
-    onClicked: root.currentIndex = logModel.count - 1;
+    visible: root.count > 0 && root.currentIndex !== root.count - 1
+    onClicked: root.scrollToLatest()
   }
 
   function clear() {
     logModel.clear();
-    root.currentIndex = 0;
+    if (!root.globalChannel) root.currentIndex = 0;
   }
 
   function append(data) {
     const autoScroll = root.currentIndex === logModel.count - 1;
     logModel.append(data);
-    if (autoScroll) {
+    if (autoScroll && !root.globalChannel) {
       root.currentIndex = logModel.count - 1;
     }
   }

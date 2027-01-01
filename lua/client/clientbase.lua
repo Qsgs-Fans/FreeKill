@@ -39,6 +39,7 @@ function ClientBase:initialize(_client)
   self:addCallback("ReadyChanged", self.changeReady, true)
   self:addCallback("RoomOwner", self.changeRoomOwner, true)
   self:addCallback("Chat", self.chat)
+  self:addCallback("GlobalChat", self.globalChat)
 
   self:addCallback("StartGame", self.startGame)
 
@@ -562,6 +563,17 @@ function ClientBase.filterChatMessage(msg)
   end
 
   return msg
+end
+
+-- 全服发言人不一定在当前房间，不走房内语音、道具或角色查找。
+function ClientBase:globalChat(data)
+  if type(data) ~= "table" or type(data.sender) ~= "number"
+    or type(data.userName) ~= "string" then return end
+  local filtered = ClientBase.filterChatMessage(data.msg)
+  if not filtered then return end
+  data.msg = filtered
+  data.time = os.date("%H:%M:%S")
+  self:notifyUI("GlobalChat", data)
 end
 
 function ClientBase:chat(data)

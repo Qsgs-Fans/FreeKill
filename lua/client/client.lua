@@ -47,7 +47,7 @@ local no_decode_commands = {
 ClientCallback = function(_self, command, jsonData, isRequest)
   local self = ClientInstance
   -- Account/session notifications belong to the live connection, never to a replay.
-  local live_session_message = command == "GeneralUpdates" or
+  local live_session_message = command == "GlobalChat" or command == "GeneralUpdates" or
     command == "RoomInviteSettings" or command == "RoomInvitePlayers" or
     command == "RoomInviteResult" or command == "RoomInvitation" or command == "RoomInvitationClosed" or
     command == "TitleProfile" or command == "TitleGranted" or

@@ -17,3 +17,4 @@ Toast 1.0 Toast.qml
 
 singleton TitleBank 1.0 TitleBank.qml
 singleton RoomInvites 1.0 RoomInvites.qml
+singleton GlobalChat 1.0 GlobalChat.qml

@@ -585,7 +585,7 @@ W.PageBase {
     x: 16 * uiScale
     y: parent.height - height - (lobbyBottomBar.height + 12) * uiScale
     padding: 0
-    onAboutToShow: root.unreadChat = false
+    onAboutToShow: if (!lobbyChat.globalChannel) root.unreadChat = false
 
     background: Rectangle {
       color: Config.surfaceColor
@@ -610,13 +610,13 @@ W.PageBase {
 
         RowLayout {
           Layout.fillWidth: true
-          Layout.preferredHeight: 46
-          Layout.leftMargin: 16
+          Layout.preferredHeight: Config.touchUi ? Config.touchHeight + 10 : 46
+          Layout.leftMargin: 12
           Layout.rightMargin: 8
-          spacing: 8
+          spacing: 5
 
           Text {
-            text: "大厅聊天"
+            text: GlobalChat.available ? "聊天" : "大厅聊天"
             color: Config.surfaceTextColor
             font.family: Config.fontBody
             font.pixelSize: Config.uiFontSize(15)
@@ -624,6 +624,7 @@ W.PageBase {
           }
 
           RowLayout {
+            visible: !GlobalChat.available || chatPanel.width / chatPanel.uiScale >= 334
             spacing: 5
             Rectangle {
               width: 6
@@ -632,7 +633,7 @@ W.PageBase {
               color: Config.successColor
             }
             Text {
-              text: root.lobbyPlayerNum + " 人在线"
+              text: (lobbyChat.globalChannel ? root.serverPlayerNum : root.lobbyPlayerNum) + " 人在线"
               color: Config.surfaceFaintTextColor
               font.family: Config.fontBody
               font.pixelSize: 11
@@ -641,6 +642,11 @@ W.PageBase {
 
           Item { Layout.fillWidth: true }
 
+          ChatChannels {
+            id: lobbyChannels
+            localLabel: "大厅"
+            localUnread: root.unreadChat
+          }
           W.MIconButton {
             small: true
             iconName: "chevDown"
@@ -656,6 +662,9 @@ W.PageBase {
 
         ChatBox {
           id: lobbyChat
+          globalChannel: GlobalChat.available && lobbyChannels.globalSelected
+          channelActive: chatPanel.visible
+          onGlobalChannelChanged: if (!globalChannel && chatPanel.visible) root.unreadChat = false
           Layout.fillWidth: true
           Layout.fillHeight: true
           isLobby: true
@@ -751,7 +760,7 @@ W.PageBase {
         }
 
         UpdateDot {
-          visible: root.unreadChat && !chatPanel.visible
+          visible: (root.unreadChat || GlobalChat.unread) && !chatPanel.visible
           anchors.margins: 0
           width: Config.touchUi ? 12 : 9
           height: width
@@ -1050,7 +1059,7 @@ W.PageBase {
       `<img src="${Cpp.path}/image/emoji/$1.png" height="24" width="24" />`);
     raw.msg = raw.msg.replace(/\{emoji([0-9]+)\}/g,
       `<img src="${Cpp.path}/image/emoji/$1.png" height="24" width="24" />`);
-    if (!chatPanel.visible) root.unreadChat = true;
+    if (!chatPanel.visible || lobbyChat.globalChannel) root.unreadChat = true;
     lobbyChat.append(msg);
     danmu.sendLog("<b>" + raw.userName + "</b>: " + raw.msg);
   }

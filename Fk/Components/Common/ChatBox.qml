@@ -14,6 +14,17 @@ Rectangle {
   property string openPanel: ""
   color: "transparent"
   property bool isLobby: false
+  property bool globalChannel: false
+  property bool channelActive: true
+  readonly property bool cooling: globalChannel ? GlobalChat.remaining > 0 : opTimer.running
+  property string otherDraft: ""
+
+  onGlobalChannelChanged: {
+    openPanel = "";
+    const draft = chatEdit.text;
+    chatEdit.text = otherDraft;
+    otherDraft = draft;
+  }
 
   function append(chatter) {
     chatLogBox.append({ logText: chatter });
@@ -27,9 +38,13 @@ Rectangle {
   }
 
   function sendCurrentMessage() {
-    if (opTimer.running) return;
+    if (cooling) return;
     const msg = chatEdit.text.trim();
     if (msg === "") return;
+    if (globalChannel) {
+      if (GlobalChat.send(msg)) chatEdit.clear();
+      return;
+    }
     opTimer.start();
     ClientInstance.notifyServer("Chat", {
       type: root.isLobby ? 1 : 2,
@@ -53,6 +68,8 @@ Rectangle {
 
       LogEdit {
         id: chatLogBox
+        globalChannel: root.globalChannel
+        channelActive: root.channelActive
         anchors.fill: parent
         anchors.leftMargin: 12
         anchors.rightMargin: 10
@@ -99,7 +116,7 @@ Rectangle {
           }
           contentItem: Image {
             fillMode: Image.PreserveAspectFit
-            source: AppPath + "/image/emoji/" + emDel.index
+            source: emojiSelector.visible ? Cpp.path + "/image/emoji/" + emDel.index : ""
           }
           onClicked: {
             chatEdit.insert(chatEdit.cursorPosition, "{emoji" + emDel.index + "}");
@@ -124,6 +141,7 @@ Rectangle {
 
       ListView {
         id: soundSelector
+        objectName: "chatPhrases"
         anchors.fill: parent
         anchors.margins: 4
         clip: true
@@ -149,6 +167,12 @@ Rectangle {
             color: sndDel.hovered ? Config.primaryContainerColor : "transparent"
           }
           onClicked: {
+            if (root.cooling) return;
+            if (root.globalChannel) {
+              const phrase = "$" + sndDel.name + ":" + sndDel.idx;
+              if (GlobalChat.send(phrase)) root.openPanel = "";
+              return;
+            }
             opTimer.start();
             const general = (typeof roomScene !== "undefined" && roomScene)
                           ? (roomScene.getPhoto(Self.id)?.general ?? "") : "";
@@ -182,11 +206,11 @@ Rectangle {
 
       W.MIconButton {
         id: soundBtn
-        visible: !root.isLobby
+        visible: !root.isLobby || root.globalChannel
         small: true
         iconName: "volume"
         active: soundSelector.visible
-        enabled: !opTimer.running
+        enabled: !root.cooling
         onClicked: {
           root.openPanel = root.openPanel === "sound" ? "" : "sound";
         }
@@ -204,6 +228,7 @@ Rectangle {
 
       Basic.TextField {
         id: chatEdit
+        objectName: "chatEdit"
         Layout.fillWidth: true
         Layout.preferredHeight: Config.touchUi ? Config.touchHeight : 34
         leftPadding: 10
@@ -215,7 +240,7 @@ Rectangle {
         placeholderTextColor: Config.surfaceFaintTextColor
         selectionColor: Config.primaryContainerColor
         selectedTextColor: Config.primaryContainerTextColor
-        placeholderText: "说点什么…"
+        placeholderText: root.globalChannel ? "发送到全服…" : "说点什么…"
         font.family: Config.fontBody
         font.pixelSize: Config.uiFontSize(13)
         maximumLength: 300
@@ -232,15 +257,24 @@ Rectangle {
 
       AbstractButton {
         id: sendBtn
+        objectName: "chatSend"
         Layout.preferredWidth: Config.touchUi ? Config.touchHeight : 32
         Layout.preferredHeight: Layout.preferredWidth
         hoverEnabled: true
-        enabled: !opTimer.running && chatEdit.text.trim().length > 0
+        enabled: !root.cooling && chatEdit.text.trim().length > 0
         onClicked: root.sendCurrentMessage()
 
         contentItem: Item {
+          Text {
+            anchors.centerIn: parent
+            visible: root.globalChannel && root.cooling
+            color: Config.surfaceVarTextColor
+            font.pixelSize: 12
+            text: GlobalChat.remaining + "s"
+          }
           W.UiIcon {
             anchors.centerIn: parent
+            visible: !root.globalChannel || !root.cooling
             name: "send"
             size: Config.touchUi ? 20 : 14
             iconColor: sendBtn.enabled ? Config.primaryTextColor : Config.surfaceVarTextColor
