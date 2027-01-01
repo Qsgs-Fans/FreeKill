@@ -176,6 +176,7 @@ void Lobby::handlePacket(ServerPlayer *sender, const QByteArray &command,
     {"RefreshRoomList", &Lobby::refreshRoomList},
     {"LobbyTask", &Lobby::handleTask},
     {"Chat", &Lobby::chat},
+    {"GlobalChat", &Lobby::globalChat},
   };
 
   auto func = lobby_actions[command];

@@ -10,9 +10,10 @@ Item {
   id: root
 
   width: GridView.view ? (GridView.view.cellWidth - 8) : 210
-  height: GridView.view ? GridView.view.cellHeight - 8 : (Config.touchUi ? 88 : 64)
+  height: GridView.view ? GridView.view.cellHeight - 8 : (Config.touchUi ? 118 : 98)
 
   property real contentScale: 1
+  property color cardColor: Config.surfaceColor
   required property int roomId
   required property string roomName
   required property string gameMode
@@ -56,7 +57,7 @@ Item {
     height: root.height / scale
     radius: 10
     clip: true
-    color: root.outdated ? Qt.alpha(Config.surface2Color, 0.88) : Config.surfaceColor
+    color: root.outdated ? Qt.alpha(Config.surface2Color, 0.88) : root.cardColor
     border.width: 1
     border.color: cardHover.hovered && !root.outdated ? Config.primaryColor : Config.outlineVariantColor
     y: cardHover.hovered && !root.outdated ? -1 : 0
@@ -82,9 +83,9 @@ Item {
       anchors.fill: parent
       anchors.leftMargin: 10
       anchors.rightMargin: 9
-      anchors.topMargin: 7
+      anchors.topMargin: 8
       anchors.bottomMargin: 10
-      spacing: 4
+      spacing: 5
 
       // Row 1: Mode + #id + lock + capacity
       RowLayout {
@@ -136,66 +137,120 @@ Item {
         }
       }
 
-      // Row 2: Room name (or inline password prompt) + Enter / Observe actions
+      // Row 2: 房间名独占一行
+      Text {
+        Layout.fillWidth: true
+        text: root.roomName
+        textFormat: Text.PlainText
+        color: root.outdated ? Config.surfaceFaintTextColor : Config.surfaceTextColor
+        font.family: Config.fontBody
+        font.pixelSize: Config.uiFontSize(Config.touchUi ? 15 : 13)
+        font.weight: Font.DemiBold
+        elide: Text.ElideRight
+        ToolTip {
+          visible: root.visible && cardHover.hovered && parent.truncated &&
+                   !root.suppressTip && !root.timer.running && !enterArea.containsMouse && !obsArea.containsMouse
+          text: root.roomName
+          delay: 400
+          exit: Transition {}
+        }
+      }
+
+      // Row 3: 密码输入框 + 进入 + 旁观
       RowLayout {
         Layout.fillWidth: true
-        spacing: 5
+        spacing: 6
 
-        Text {
-          visible: !root.askingPassword
-          Layout.fillWidth: true
-          text: root.roomName
-          textFormat: Text.PlainText
-          color: root.outdated ? Config.surfaceFaintTextColor : Config.surfaceTextColor
-          font.family: Config.fontBody
-          font.pixelSize: Config.uiFontSize(Config.touchUi ? 15 : 13)
-          font.weight: Font.DemiBold
-          elide: Text.ElideRight
-          ToolTip {
-            visible: root.visible && cardHover.hovered && parent.truncated && !root.askingPassword &&
-                     !root.suppressTip && !root.timer.running && !enterArea.containsMouse && !obsArea.containsMouse
-            text: root.roomName
-            delay: 400
-            exit: Transition {}
-          }
-        }
-
-        TextField {
-          id: passwordEdit
+        // 紧凑密码输入框（填满左侧至进入按钮前的全部空间，并开启裁剪避免溢出）
+        Rectangle {
           visible: root.askingPassword
           Layout.fillWidth: true
-          Layout.preferredHeight: Config.touchUi ? 44 : 24
-          leftPadding: 6
-          rightPadding: 6
-          topPadding: 0
-          bottomPadding: 0
-          font.family: Config.fontBody
-          font.pixelSize: Config.uiFontSize(Config.touchUi ? 14 : 12)
-          color: Config.surfaceTextColor
-          placeholderTextColor: Config.surfaceFaintTextColor
-          echoMode: TextInput.Password
-          passwordCharacter: "•"
-          placeholderText: "房间密码"
-          onAccepted: root.submitJoin(root.pendingObserve)
-          Keys.onEscapePressed: {
-            root.askingPassword = false;
-            passwordEdit.clear();
+          Layout.minimumWidth: 0
+          Layout.preferredHeight: Config.touchUi ? 44 : 26
+          radius: 6
+          clip: true
+          color: passwordEdit.activeFocus
+               ? Qt.tint(Config.surfaceColor, Qt.alpha(Config.primaryColor, Config.darkMode ? 0.12 : 0.06))
+               : Qt.alpha(Config.surface2Color, Config.darkMode ? 0.92 : 0.85)
+          border.width: passwordEdit.activeFocus ? 1.5 : 1
+          border.color: passwordEdit.activeFocus ? Config.primaryColor : Qt.alpha(Config.outlineColor, 0.75)
+
+          Behavior on border.color { ColorAnimation { duration: 120 } }
+          Behavior on color { ColorAnimation { duration: 120 } }
+
+          RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 7
+            anchors.rightMargin: 7
+            spacing: 5
+
+            W.UiIcon {
+              name: "lock"
+              size: Config.touchUi ? 13 : 11
+              iconColor: passwordEdit.activeFocus ? Config.primaryColor : Config.surfaceFaintTextColor
+            }
+
+            Item {
+              Layout.fillWidth: true
+              Layout.fillHeight: true
+              clip: true
+
+              Text {
+                anchors.fill: parent
+                verticalAlignment: Text.AlignVCenter
+                visible: passwordEdit.text.length === 0
+                text: "房间密码"
+                color: Config.surfaceFaintTextColor
+                font.family: Config.fontBody
+                font.pixelSize: Config.uiFontSize(Config.touchUi ? 14 : 12)
+                elide: Text.ElideRight
+              }
+
+              TextInput {
+                id: passwordEdit
+                anchors.fill: parent
+                verticalAlignment: TextInput.AlignVCenter
+                selectByMouse: true
+                font.family: Config.fontBody
+                font.pixelSize: Config.uiFontSize(Config.touchUi ? 14 : 12)
+                color: Config.surfaceTextColor
+                selectionColor: Config.primaryContainerColor
+                selectedTextColor: Config.surfaceTextColor
+                echoMode: TextInput.Password
+                passwordCharacter: "•"
+                onAccepted: root.submitJoin(root.pendingObserve)
+                Keys.onEscapePressed: {
+                  root.askingPassword = false;
+                  passwordEdit.clear();
+                }
+              }
+            }
           }
-          background: Rectangle {
-            radius: 5
-            color: Config.surface2Color
-            border.width: 1
-            border.color: passwordEdit.activeFocus ? Config.primaryColor : Config.outlineColor
+
+          MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.LeftButton
+            propagateComposedEvents: true
+            onPressed: (mouse) => {
+              passwordEdit.forceActiveFocus();
+              mouse.accepted = false;
+            }
           }
         }
 
-        // Enter button (20px compact outlined gold)
+        Item {
+          visible: !root.askingPassword
+          Layout.fillWidth: true
+        }
+
+        // Enter button（输入密码时始终显示且可点击，直接验证当前输入框密码）
         Rectangle {
-          visible: !root.askingPassword || !root.pendingObserve
+          Layout.fillWidth: false
           Layout.preferredHeight: Config.touchUi ? 44 : 24
           Layout.preferredWidth: enterLbl.implicitWidth + (Config.touchUi ? 28 : 14)
+          Layout.minimumWidth: Layout.preferredWidth
           radius: 5
-          readonly property bool canEnter: !root.outdated && !root.timer.running && !root.isFull
+          readonly property bool canEnter: !root.outdated && !root.timer.running && (root.askingPassword || !root.isFull)
           color: !canEnter ? Config.disabledBgColor
                : (enterArea.containsMouse ? Config.accentSoftColor : "transparent")
           border.width: 1
@@ -223,12 +278,14 @@ Item {
 
         // Observe action
         Text {
+          Layout.fillWidth: false
           Layout.preferredWidth: implicitWidth + (Config.touchUi ? 26 : 4)
+          Layout.minimumWidth: Layout.preferredWidth
           Layout.preferredHeight: Config.touchUi ? 44 : 24
           verticalAlignment: Text.AlignVCenter
           horizontalAlignment: Text.AlignHCenter
           readonly property bool canObs: !root.outdated && !root.timer.running
-          text: root.askingPassword && !root.pendingObserve ? "取消" : Lua.tr("Observe")
+          text: Lua.tr("Observe")
           color: !canObs ? Config.disabledTextColor
                : (obsArea.containsMouse ? Config.primaryHoverColor : Config.primaryColor)
           font.family: Config.fontBody
@@ -241,14 +298,7 @@ Item {
             anchors.margins: Config.touchUi ? 0 : -3
             hoverEnabled: true
             enabled: parent.canObs
-            onClicked: {
-              if (root.askingPassword && !root.pendingObserve) {
-                root.askingPassword = false;
-                passwordEdit.clear();
-              } else {
-                root.submitJoin(true);
-              }
-            }
+            onClicked: root.submitJoin(true)
           }
         }
       }

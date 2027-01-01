@@ -83,6 +83,28 @@ void RoomBase::chat(ServerPlayer *sender, const QByteArray &jsonData) {
         qUtf16Printable(doc[msgkey].toString()));
 }
 
+void RoomBase::globalChat(ServerPlayer *sender, const QByteArray &jsonData) {
+  const auto request = QCborValue::fromCbor(jsonData).toMap();
+  auto bytes = request.value("msg"_L1).toString().trimmed().toUtf8();
+  if (bytes.size() > 300) {
+    qsizetype end = 300;
+    while (end > 0 && (bytes.at(end) & 0xc0) == 0x80) --end;
+    bytes.truncate(end);
+  }
+  const auto msg = QString::fromUtf8(bytes);
+  if (msg.isEmpty() || !server->checkBanWord(msg)) return;
+
+  const QCborMap payload {
+    {"sender"_L1, sender->getId()}, {"userName"_L1, sender->getScreenName()},
+    {"avatar"_L1, sender->getAvatar()}, {"msg"_L1, msg},
+  };
+  server->broadcast("GlobalChat", payload.toCborValue().toCbor());
+  qInfo() << "[Chat/Global] uid=" << sender->getId()
+          << "source=" << (isLobby() ? QStringLiteral("Lobby")
+                                     : QStringLiteral("#%1").arg(qobject_cast<Room *>(this)->getId()))
+          << "name=" << sender->getScreenName() << "msg=" << msg;
+}
+
 void RoomBase::saveGlobalState(const QString &key, const QString &jsonData) {
   if (!Sqlite3::checkString(key)) {
     qWarning("Invalid key string for saveGlobalState: %ls", qUtf16Printable(key));

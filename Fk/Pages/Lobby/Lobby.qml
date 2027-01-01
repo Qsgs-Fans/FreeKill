@@ -91,7 +91,127 @@ W.PageBase {
   readonly property real barScale: Math.min(1.32, Math.max(1.16, height / 540))
   readonly property real touchBarHeight: Config.touchUi ? Math.ceil(Config.touchHeight * barScale) + 10 : 0
 
-  // ==================== Frosted Top Bar ====================
+  // 液态玻璃材质层：轻模糊微放大折射 + 极透微主题色渐变 + 弧面镜面高光 + 双层晶边与外投影
+  component LiquidGlassBarBg: Item {
+    id: lgBg
+    property bool isTop: true
+    property Item barItem: parent
+    anchors.fill: parent
+
+    // 1. 轻模糊 + 1.03x 微透镜折射层
+    Item {
+      anchors.fill: parent
+      clip: true
+      visible: root.wallpaperBlurSource !== null
+
+      ShaderEffectSource {
+        id: lgBlurSrc
+        width: root.wallpaperBlurSource ? root.wallpaperBlurSource.width : lgBg.width
+        height: root.wallpaperBlurSource ? root.wallpaperBlurSource.height : lgBg.height
+        x: 0
+        y: lgBg.barItem ? -lgBg.barItem.y : 0
+        transformOrigin: Item.Center
+        scale: 1.03
+        sourceItem: root.wallpaperBlurSource
+        live: true
+      }
+
+      MultiEffect {
+        anchors.fill: lgBlurSrc
+        source: lgBlurSrc
+        blurEnabled: true
+        blur: 0.72
+        blurMax: 24
+        saturation: 0.45
+        brightness: Config.darkMode ? 0.04 : 0.06
+      }
+    }
+
+    // 2. 极透微主题色液态玻璃底膜
+    Rectangle {
+      anchors.fill: parent
+      gradient: Gradient {
+        GradientStop {
+          position: 0.0
+          color: Config.darkMode
+              ? Qt.alpha("#FFFFFF", 0.14)
+              : Qt.alpha("#FFFFFF", 0.50)
+        }
+        GradientStop {
+          position: 0.40
+          color: Config.darkMode
+              ? Qt.alpha(Qt.tint(Config.bgColor, Qt.alpha(Config.primaryContainerColor, 0.30)), 0.34)
+              : Qt.alpha(Qt.tint("#FFFFFF", Qt.alpha(Config.primaryContainerColor, 0.34)), 0.26)
+        }
+        GradientStop {
+          position: 1.0
+          color: Config.darkMode
+              ? Qt.alpha(Qt.tint(Config.bgColor, Qt.alpha(Config.primaryContainerColor, 0.42)), 0.46)
+              : Qt.alpha(Qt.tint("#FAF9F6", Qt.alpha(Config.primaryContainerColor, 0.44)), 0.38)
+        }
+      }
+    }
+
+    // 3. 弧面镜面高光带（模拟液态玻璃受光反光）
+    Rectangle {
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.top: parent.top
+      height: Math.round(parent.height * 0.46)
+      gradient: Gradient {
+        GradientStop {
+          position: 0.0
+          color: Qt.alpha("#FFFFFF", Config.darkMode ? 0.14 : 0.36)
+        }
+        GradientStop {
+          position: 1.0
+          color: "transparent"
+        }
+      }
+    }
+
+    // 4. 内侧亮白折射棱线 + 外侧主题色晶边
+    Rectangle {
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.bottom: lgBg.isTop ? parent.bottom : undefined
+      anchors.top: lgBg.isTop ? undefined : parent.top
+      anchors.bottomMargin: lgBg.isTop ? 1 : 0
+      anchors.topMargin: lgBg.isTop ? 0 : 1
+      height: 1
+      color: Qt.alpha("#FFFFFF", Config.darkMode ? 0.26 : 0.78)
+    }
+
+    Rectangle {
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.bottom: lgBg.isTop ? parent.bottom : undefined
+      anchors.top: lgBg.isTop ? undefined : parent.top
+      height: 1
+      color: Qt.alpha(Config.primaryColor, Config.darkMode ? 0.34 : 0.24)
+    }
+
+    // 5. 外侧柔和悬浮投影
+    Rectangle {
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.top: lgBg.isTop ? parent.bottom : undefined
+      anchors.bottom: lgBg.isTop ? undefined : parent.top
+      height: 7
+      gradient: Gradient {
+        GradientStop {
+          position: lgBg.isTop ? 0.0 : 1.0
+          color: Qt.alpha("#000000", Config.darkMode ? 0.26 : 0.10)
+        }
+        GradientStop {
+          position: lgBg.isTop ? 1.0 : 0.0
+          color: "transparent"
+        }
+      }
+    }
+  }
+
+  // ==================== Liquid Glass Top Bar ====================
   Item {
     id: lobbyTopBar
     anchors.left: parent.left
@@ -107,51 +227,9 @@ W.PageBase {
       NumberAnimation { duration: 240; easing.type: Easing.OutCubic }
     }
 
-    Item {
-      anchors.fill: parent
-      clip: true
-      visible: root.wallpaperBlurSource !== null
-
-      ShaderEffectSource {
-        id: topBlurSrc
-        width: root.wallpaperBlurSource ? root.wallpaperBlurSource.width : lobbyTopBar.width
-        height: root.wallpaperBlurSource ? root.wallpaperBlurSource.height : lobbyTopBar.height
-        x: 0
-        y: -lobbyTopBar.y
-        sourceItem: root.wallpaperBlurSource
-        live: true
-      }
-
-      MultiEffect {
-        anchors.fill: topBlurSrc
-        source: topBlurSrc
-        blurEnabled: true
-        blur: 1.0
-        blurMax: 36
-        saturation: 0.35
-      }
-    }
-
-    Rectangle {
-      anchors.fill: parent
-      color: Config.glassBarColor
-    }
-
-    Rectangle {
-      anchors.left: parent.left
-      anchors.right: parent.right
-      anchors.bottom: parent.bottom
-      height: 1
-      color: Config.glassBarEdgeColor
-    }
-
-    Rectangle {
-      anchors.left: parent.left
-      anchors.right: parent.right
-      anchors.bottom: parent.bottom
-      anchors.bottomMargin: 1
-      height: 1
-      color: Config.glassBarLineColor
+    LiquidGlassBarBg {
+      isTop: true
+      barItem: lobbyTopBar
     }
 
     PersonalSettings {
@@ -283,6 +361,8 @@ W.PageBase {
   // ==================== Room Grid and Announcement ====================
   Item {
     id: lobbyMainArea
+    readonly property color cardColor: Config.darkMode ? Config.surfaceColor
+        : Qt.tint(Config.bgColor, Qt.alpha(Config.primaryContainerColor, 0.6))
     anchors.left: parent.left
     anchors.right: parent.right
     anchors.top: parent.top
@@ -300,14 +380,18 @@ W.PageBase {
       anchors.bottom: parent.bottom
       anchors.right: serverInfoLayout.left
       anchors.rightMargin: 6
-      // 以旧版 280 × 88 的网格为基准，余宽均分到各列。
+      // 以 280 为基准分列，余宽均分到各列，行高适配三行卡片布局。
       readonly property int columns: Math.max(1, Math.floor(width / 280))
       readonly property real cardScale: Math.max(1, (cellWidth - 8) / (280 - 8))
       cellWidth: Math.max(1, Math.floor(width / columns))
-      cellHeight: Math.round((Config.touchUi ? 88 : 80) * cardScale) + 8
+      cellHeight: Math.round((Config.touchUi ? 118 : 98) * cardScale) + 8
       clip: true
       model: roomModel
-      delegate: RoomDelegate { timer: opTimer; contentScale: roomList.cardScale }
+      delegate: RoomDelegate {
+        timer: opTimer
+        contentScale: roomList.cardScale
+        cardColor: lobbyMainArea.cardColor
+      }
       ScrollBar.vertical: W.CommonScrollBar {}
 
       TapHandler {
@@ -368,7 +452,7 @@ W.PageBase {
       anchors.top: parent.top
       anchors.bottom: parent.bottom
       radius: 16
-      color: Qt.alpha(Config.surfaceColor, Config.darkMode ? 0.86 : 0.80)
+      color: Config.darkMode ? Qt.alpha(Config.surfaceColor, 0.86) : Qt.alpha(Config.primaryContainerColor, 0.93)
       border.width: 1
       border.color: Config.outlineVariantColor
 
@@ -447,7 +531,7 @@ W.PageBase {
               Layout.fillWidth: true
               implicitHeight: motdLbl.implicitHeight + 18
               radius: 10
-              color: Qt.alpha(Config.surface2Color, 0.78)
+              color: Config.darkMode ? Qt.alpha(Config.surface2Color, 0.78) : lobbyMainArea.cardColor
               border.width: 1
               border.color: Config.outlineVariantColor
 
@@ -597,51 +681,9 @@ W.PageBase {
       NumberAnimation { duration: 240; easing.type: Easing.OutCubic }
     }
 
-    Item {
-      anchors.fill: parent
-      clip: true
-      visible: root.wallpaperBlurSource !== null
-
-      ShaderEffectSource {
-        id: bottomBlurSrc
-        width: root.wallpaperBlurSource ? root.wallpaperBlurSource.width : lobbyBottomBar.width
-        height: root.wallpaperBlurSource ? root.wallpaperBlurSource.height : lobbyBottomBar.height
-        x: 0
-        y: -lobbyBottomBar.y
-        sourceItem: root.wallpaperBlurSource
-        live: true
-      }
-
-      MultiEffect {
-        anchors.fill: bottomBlurSrc
-        source: bottomBlurSrc
-        blurEnabled: true
-        blur: 1.0
-        blurMax: 36
-        saturation: 0.35
-      }
-    }
-
-    Rectangle {
-      anchors.fill: parent
-      color: Config.glassBarColor
-    }
-
-    Rectangle {
-      anchors.left: parent.left
-      anchors.right: parent.right
-      anchors.top: parent.top
-      height: 1
-      color: Config.glassBarEdgeColor
-    }
-
-    Rectangle {
-      anchors.left: parent.left
-      anchors.right: parent.right
-      anchors.top: parent.top
-      anchors.topMargin: 1
-      height: 1
-      color: Config.glassBarLineColor
+    LiquidGlassBarBg {
+      isTop: false
+      barItem: lobbyBottomBar
     }
 
     RowLayout {

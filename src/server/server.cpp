@@ -246,7 +246,7 @@ void Server::setupPlayer(ServerPlayer *player, bool all_info) {
       getConfig("motd").toString(),
       QCborValue::fromJsonValue(getConfig("hiddenPacks")),
       // FIXME: 摆烂！懒得管本体这边的server配置了等后人加强
-      QCborValue::fromVariant(QStringList { "AddRobot", "ChangeRoom" }),
+      QCborValue::fromVariant(QStringList { "AddRobot", "ChangeRoom", "GlobalChat" }),
     }.toCborValue().toCbor());
   }
 }

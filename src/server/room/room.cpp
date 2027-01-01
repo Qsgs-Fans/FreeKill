@@ -861,6 +861,7 @@ void Room::handlePacket(ServerPlayer *sender, const QByteArray &command,
     {"Trust", &Room::trust},
     {"ChangeRoom", &Room::changeRoom},
     {"Chat", &Room::chat},
+    {"GlobalChat", &Room::globalChat},
     {"SwitchToPlayer", &Room::switchToPlayer},
     {"SwitchToObserver", &Room::switchToObserver},
   };

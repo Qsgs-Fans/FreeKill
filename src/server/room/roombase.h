@@ -19,6 +19,7 @@ class RoomBase : public QObject {
                          const QByteArray &command, const QByteArray &jsonData);
 
   void chat(ServerPlayer *sender, const QByteArray &jsonData);
+  void globalChat(ServerPlayer *sender, const QByteArray &jsonData);
 
   void saveGlobalState(const QString &key, const QString &jsonData);
   QString getGlobalSaveState(const QString &key);

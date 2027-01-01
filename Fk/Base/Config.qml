@@ -83,10 +83,12 @@ QtObject {
   readonly property color inverseSurfaceColor: darkMode ? "#F1EEE7" : "#2E2B25"
   readonly property color inverseOnSurfaceColor: darkMode ? "#1E1C18" : "#F5F1E8"
 
-  // Frosted chrome & modal scrim tokens
-  readonly property color glassBarColor: darkMode ? Qt.alpha(bgColor, 0.84) : Qt.alpha("#FAF9F6", 0.82)
-  readonly property color glassBarLineColor: darkMode ? Qt.alpha("#FFFFFF", 0.10) : Qt.alpha("#FFFFFF", 0.55)
-  readonly property color glassBarEdgeColor: darkMode ? Qt.alpha("#FFFFFF", 0.14) : Qt.alpha("#1E1C18", 0.12)
+  // Frosted chrome & modal scrim tokens（毛玻璃底色略微跟随主题色，并降低不透明度以透出模糊质感）
+  readonly property color glassBarColor: darkMode
+      ? Qt.alpha(Qt.tint(bgColor, Qt.alpha(primaryContainerColor, 0.28)), 0.58)
+      : Qt.alpha(Qt.tint("#FAF9F6", Qt.alpha(primaryContainerColor, 0.32)), 0.56)
+  readonly property color glassBarLineColor: darkMode ? Qt.alpha("#FFFFFF", 0.12) : Qt.alpha("#FFFFFF", 0.62)
+  readonly property color glassBarEdgeColor: darkMode ? Qt.alpha(primaryColor, 0.22) : Qt.alpha(primaryColor, 0.18)
   readonly property color topBarBgColor: darkMode ? Qt.alpha(surfaceColor, 0.96) : Qt.alpha("#FCFBF8", 0.96)
   readonly property color scrimColor: darkMode ? "#88000000" : "#6B181510"
 
