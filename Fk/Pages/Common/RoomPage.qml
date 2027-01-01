@@ -816,11 +816,12 @@ Item {
         color: Config.outlineVariantColor
       }
 
-      SwipeView {
+      // 等待房间隐藏战报标签，内容仍按战报、聊天、玩家列表排列。
+      // 抽屉首次展开前宽度未定，直接按标签显示对应页，避免依赖滚动位置。
+      StackLayout {
         Layout.fillWidth: true
         Layout.fillHeight: true
-        interactive: false
-        currentIndex: roomDrawer.loglessMode ? drawerBar.currentIndex + 1 : drawerBar.currentIndex
+        currentIndex: drawerBar.currentIndex + (roomDrawer.loglessMode ? 1 : 0)
         clip: true
 
         Item {
@@ -846,7 +847,7 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
             globalChannel: GlobalChat.available && roomChannels.globalSelected
-            channelActive: chatPage.SwipeView.isCurrentItem && roomDrawer.visible
+            channelActive: chatPage.StackLayout.isCurrentItem && roomDrawer.visible
           }
         }
 
