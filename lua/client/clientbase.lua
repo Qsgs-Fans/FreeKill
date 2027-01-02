@@ -567,6 +567,11 @@ end
 
 -- 全服发言人不一定在当前房间，不走房内语音、道具或角色查找。
 function ClientBase:globalChat(data)
+  -- 房间状态只刷新已有邀请，不生成聊天消息。
+  if type(data) == "table" and type(data.roomUpdate) == "table" then
+    self:notifyUI("GlobalChat", data)
+    return
+  end
   if type(data) ~= "table" or type(data.sender) ~= "number"
     or type(data.userName) ~= "string" then return end
   local filtered = ClientBase.filterChatMessage(data.msg)

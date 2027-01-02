@@ -1,3 +1,4 @@
+#include <climits>
 #include "server/room/roombase.h"
 #include "server/room/room.h"
 #include "server/user/serverplayer.h"
@@ -88,10 +89,12 @@ void RoomBase::globalChat(ServerPlayer *sender, const QByteArray &jsonData) {
   if (!sender || sender->getRoom() != this) return;
   auto source = qobject_cast<Room *>(this);
   if (request.contains("joinRoomId"_L1)) {
-    auto target = server->findRoom(request.value("joinRoomId"_L1).toInteger());
+    const auto id = request.value("joinRoomId"_L1).toInteger();
     const auto serial = request.value("serial"_L1).toInteger();
+    if (id <= 0 || id > INT_MAX || serial <= 0 || serial > INT_MAX) return;
+    auto target = server->findRoom(int(id));
     if (!target || target == source || (source && (source->isStarted() || source->isOutdated()))
-        || !target->acceptsChatInvite(serial, sender)) {
+        || !target->acceptsChatInvite(int(serial), sender)) {
       sender->doNotify("ErrorMsg", "房间邀请已失效或暂时无法加入");
       return;
     }

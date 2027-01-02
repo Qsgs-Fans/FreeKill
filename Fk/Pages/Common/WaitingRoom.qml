@@ -45,6 +45,15 @@ W.PageBase {
   signal menuButtonClicked()
   property alias roomInviteButton: roomInviteButton
   signal invitePlayersRequested()
+  readonly property bool publicInvite: GlobalChat.available && GlobalChat.invitesSupported
+                                       && !isRoomObserver && !Lua.client?.settings?.password
+  function invitePlayers() {
+    if (publicInvite) {
+      if (!isFull) GlobalChat.sendInvite();
+    } else if (RoomInvites.canInvite) {
+      invitePlayersRequested();
+    }
+  }
 
   W.WallpaperVignette {
     anchors.fill: parent
@@ -381,8 +390,8 @@ W.PageBase {
                 totalGame: model.total
                 gameTime: model.gameTime
                 onEmptySeatClicked: {
-                  if (RoomInvites.canInvite) {
-                    roomScene.invitePlayersRequested();
+                  if (roomScene.publicInvite || RoomInvites.canInvite) {
+                    roomScene.invitePlayers();
                   } else if (roomScene.isOwner && !roomScene.isFull
                              && Config.serverFeatures.includes("AddRobot") && roomScene.canAddRobot) {
                     Cpp.notifyServer("AddRobot", "");
@@ -463,11 +472,14 @@ W.PageBase {
           W.MButton {
             id: roomInviteButton
             objectName: "waitingRoomInviteButton"
-            visible: RoomInvites.canInvite
+            visible: roomScene.publicInvite || RoomInvites.canInvite
+            enabled: !roomScene.publicInvite || (!roomScene.isFull && GlobalChat.remaining === 0)
             variant: roomScene.isOwner ? "default" : "gold"
             iconName: "users"
-            text: Lua.tr("Invite Players")
-            onClicked: roomScene.invitePlayersRequested()
+            text: roomScene.publicInvite
+                  ? (GlobalChat.remaining > 0 ? "邀请 " + GlobalChat.remaining + "s" : "全服邀请")
+                  : Lua.tr("Invite Players")
+            onClicked: roomScene.invitePlayers()
           }
 
           W.MButton {

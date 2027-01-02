@@ -7,6 +7,7 @@ LogEdit 1.0 LogEdit.qml
 RoomGameLogEdit 1.0 RoomGameLogEdit.qml
 Avatar 1.0 Avatar.qml
 AvatarChatBox 1.0 AvatarChatBox.qml
+RoomInviteCard 1.0 RoomInviteCard.qml
 
 MetroButton 1.0 MetroButton.qml
 Danmu 1.0 Danmu.qml

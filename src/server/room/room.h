@@ -56,12 +56,6 @@ class Room : public RoomBase {
   QCborMap chatInvite();
   bool acceptsChatInvite(int serial, ServerPlayer *player);
 
- private:
-  void updateChatInvite();
-  int chatInviteSerial = 0;
-  bool chatInviteOpen = false;
-
- public:
   // ====================================}
 
   // 向所有Player和observer广播某个消息
@@ -107,6 +101,10 @@ class Room : public RoomBase {
   void playerRemoved(ServerPlayer *player);
 
  private:
+  void updateChatInvite();
+  int chatInviteSerial = 0;
+  bool chatInviteOpen = false;
+
   int id;               // Lobby's id is 0
   QString name;         // “阴间大乱斗”
   int capacity;         // by default is 5, max is 8

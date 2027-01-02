@@ -72,6 +72,14 @@ Item {
   }
 
   function notify(sender, command, data) {
+    if (command === "EnterLobby" || command === "EnterRoom") {
+      GlobalChat.currentRoomId = Number(data?.[2]?.roomId) || 0;
+      GlobalChat.playing = false;
+    } else if (command === "RoomOwner" && data?.[1]) {
+      GlobalChat.currentRoomId = Number(data[1]);
+    } else if (command === "StartGame" || command === "ResetRoomPage") {
+      GlobalChat.playing = command === "StartGame";
+    }
     if (command === "GlobalChat") {
       GlobalChat.receive(data);
       return;
@@ -101,6 +109,7 @@ Item {
       // 旧协议的第四项表示能否修改房间，仅新版功能数组后才有新账号标记。
       newAccountGuidePending = !!data[2] && Array.isArray(features) && data[3] === true;
       GlobalChat.supported = Array.isArray(features) && features.includes("GlobalChat");
+      GlobalChat.invitesSupported = GlobalChat.supported && features.includes("GlobalRoomInvite");
       RoomInvites.supported = Array.isArray(features) && features.includes("RoomInvitations");
     } else if (command.startsWith("RoomInvite") || command === "RoomInvitation" || command === "RoomInvitationClosed") {
       RoomInvites.handle(command, data);

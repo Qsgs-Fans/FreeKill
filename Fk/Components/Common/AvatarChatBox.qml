@@ -139,8 +139,10 @@ Rectangle {
   Component {
     id: avatarDelegate
     Item {
+      id: chatRow
+      readonly property var invitation: root.globalChannel && model.inviteId ? model : null
       width: chatLogBox.width
-      height: childrenRect.height + 6
+      height: invitation ? inviteLoader.y + inviteLoader.height + 8 : childrenRect.height + 6
 
       Avatar {
         id: avatarPic
@@ -194,8 +196,22 @@ Rectangle {
         }
       }
 
+      Loader {
+        id: inviteLoader
+        active: !!chatRow.invitation
+        anchors.left: isSelf ? undefined : avatarPic.right
+        anchors.right: isSelf ? avatarPic.left : undefined
+        anchors.leftMargin: 8
+        anchors.rightMargin: 8
+        anchors.top: chatHeader.bottom
+        anchors.topMargin: 4
+        width: Math.min(340, chatHeader.availableWidth)
+        sourceComponent: RoomInviteCard { card: chatRow.invitation }
+      }
+
       Text {
         anchors.left: isSelf ? undefined : avatarPic.right
+        visible: !chatRow.invitation
         anchors.right: isSelf ? avatarPic.left : undefined
         anchors.leftMargin: 8
         anchors.rightMargin: 8
@@ -213,6 +229,7 @@ Rectangle {
       }
 
       W.TapHandler {
+        enabled: !chatRow.invitation
         onTapped: chatLogBox.currentIndex = index
       }
     }

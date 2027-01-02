@@ -46,16 +46,40 @@ ListView {
   model: root.globalChannel ? GlobalChat.messages : logModel
   delegate: Rectangle {
     width: root.width
-    height: childrenRect.height
+    id: logRow
+    readonly property var invitation: root.globalChannel && model.inviteId ? model : null
+    height: invitation ? inviteLoader.height + 8 : messageText.implicitHeight
     color: "transparent"
 
+    Loader {
+      id: inviteLoader
+      active: !!logRow.invitation
+      width: Math.min(340, parent.width)
+      sourceComponent: Column {
+        spacing: 4
+        Text {
+          width: parent.width
+          font.family: Config.fontBody
+          font.pixelSize: 13
+          color: Config.surfaceVarTextColor
+          text: logRow.invitation.userName + "  " + logRow.invitation.time
+          textFormat: Text.StyledText
+          elide: Text.ElideRight
+        }
+        RoomInviteCard { width: parent.width; card: logRow.invitation }
+      }
+    }
+
     W.TapHandler {
+      enabled: !logRow.invitation
       onTapped: {
         root.currentIndex = index;
       }
     }
 
     TextEdit {
+      id: messageText
+      visible: !logRow.invitation
       color: Config.inkColor
       z: -1 // 挡住我taphandler了
       text: logText
