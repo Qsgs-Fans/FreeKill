@@ -142,6 +142,7 @@ void Room::addPlayer(ServerPlayer *player) {
 
   players.append(player);
   player->setRoom(this);
+  updateChatInvite();
   if (player->getId() > 0)
     emit playerAdded(player);
 
@@ -230,6 +231,7 @@ void Room::removePlayer(ServerPlayer *player) {
     if (players.contains(player) && !players.isEmpty()) {
       player->setReady(false);
       players.removeOne(player);
+      updateChatInvite();
     }
     emit playerRemoved(player);
 
@@ -637,6 +639,36 @@ void Room::_gameOver() {
   insideGameOver = false;
 }
 
+// 同一等待阶段的多张卡共用一个序号。开局或转为私房后旧卡永久失效。
+QCborMap Room::chatInvite() {
+  if (!chatInviteOpen) {
+    ++chatInviteSerial;
+    chatInviteOpen = true;
+  }
+  return {
+    {"id"_L1, getId()}, {"serial"_L1, chatInviteSerial}, {"name"_L1, getName()},
+    {"mode"_L1, getSettingsObject().value("gameMode"_L1).toString()},
+    {"count"_L1, int(players.size())}, {"capacity"_L1, getCapacity()},
+    {"state"_L1, isStarted() ? "started"_L1 : "waiting"_L1}
+  };
+}
+
+void Room::updateChatInvite() {
+  if (!chatInviteOpen) return;
+  const bool closed = isAbandoned() || isOutdated() ||
+      !getSettingsObject().value("password"_L1).toString().isEmpty();
+  QCborMap state = closed ? QCborMap{{"id"_L1, getId()}, {"serial"_L1, chatInviteSerial},
+                                    {"state"_L1, "closed"_L1}} : chatInvite();
+  if (closed || isStarted()) chatInviteOpen = false;
+  server->broadcast("GlobalChat", QCborMap{{"roomUpdate"_L1, state}}.toCborValue().toCbor());
+}
+
+bool Room::acceptsChatInvite(int serial, ServerPlayer *player) {
+  return chatInviteOpen && serial == chatInviteSerial && !isStarted() && !isFull()
+      && !isAbandoned() && !isOutdated() && !rejected_players.contains(player->getId())
+      && getSettingsObject().value("password"_L1).toString().isEmpty();
+}
+
 void Room::manuallyStart() {
   if (isFull() && !gameStarted) {
     qInfo("[GameStart] Room %d started", getId());
@@ -675,6 +707,7 @@ void Room::manuallyStart() {
     }
 
     gameStarted = true;
+    updateChatInvite();
     auto thread = qobject_cast<RoomThread *>(parent());
     thread->pushRequest(QString("-1,%1,newroom").arg(QString::number(id)));
   }
@@ -780,6 +813,7 @@ void Room::changeRoom(ServerPlayer *player, const QByteArray &jsonData) {
   setTimeout(newtimeout);
   setSettings(newsettings);
 
+  updateChatInvite();
   broadcast("ChangeRoom", jsonData);
 
   // 按官服 修改配置后所有人重新准备
@@ -799,6 +833,7 @@ void Room::switchToPlayer(ServerPlayer *player, const QByteArray &) {
 
   observers.removeOne(player);
   players.append(player);
+  updateChatInvite();
   broadcast("SwitchToPlayer", QCborArray { player->getId() }.toCborValue().toCbor());
   player->setReady(false);
 
@@ -840,6 +875,7 @@ void Room::switchToObserver(ServerPlayer *player, const QByteArray &) {
 
   players.removeOne(player);
   observers.append(player);
+  updateChatInvite();
   broadcast("SwitchToObserver", QCborArray { player->getId() }.toCborValue().toCbor());
   player->setReady(false);
 

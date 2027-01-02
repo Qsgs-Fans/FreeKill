@@ -85,7 +85,29 @@ void RoomBase::chat(ServerPlayer *sender, const QByteArray &jsonData) {
 
 void RoomBase::globalChat(ServerPlayer *sender, const QByteArray &jsonData) {
   const auto request = QCborValue::fromCbor(jsonData).toMap();
-  auto bytes = request.value("msg"_L1).toString().trimmed().toUtf8();
+  if (!sender || sender->getRoom() != this) return;
+  auto source = qobject_cast<Room *>(this);
+  if (request.contains("joinRoomId"_L1)) {
+    auto target = server->findRoom(request.value("joinRoomId"_L1).toInteger());
+    const auto serial = request.value("serial"_L1).toInteger();
+    if (!target || target == source || (source && (source->isStarted() || source->isOutdated()))
+        || !target->acceptsChatInvite(serial, sender)) {
+      sender->doNotify("ErrorMsg", "房间邀请已失效或暂时无法加入");
+      return;
+    }
+    // 先校验，再离开原等待房间。复用常规入座的大厅切换信号。
+    if (source) source->removePlayer(sender);
+    target->addPlayer(sender);
+    return;
+  }
+  const bool invite = request.value("inviteRoom"_L1).toBool();
+  if (invite && (!source || !players.contains(sender) || source->isFull() || source->isStarted()
+      || source->isOutdated() || !source->getSettingsObject().value("password"_L1).toString().isEmpty())) {
+    sender->doNotify("ErrorMsg", "当前房间无法发布全服邀请");
+    return;
+  }
+  auto bytes = invite ? QStringLiteral("邀请你加入房间 #%1").arg(source->getId()).toUtf8()
+                      : request.value("msg"_L1).toString().trimmed().toUtf8();
   if (bytes.size() > 300) {
     qsizetype end = 300;
     while (end > 0 && (bytes.at(end) & 0xc0) == 0x80) --end;
@@ -94,10 +116,11 @@ void RoomBase::globalChat(ServerPlayer *sender, const QByteArray &jsonData) {
   const auto msg = QString::fromUtf8(bytes);
   if (msg.isEmpty() || !server->checkBanWord(msg)) return;
 
-  const QCborMap payload {
+  QCborMap payload {
     {"sender"_L1, sender->getId()}, {"userName"_L1, sender->getScreenName()},
     {"avatar"_L1, sender->getAvatar()}, {"msg"_L1, msg},
   };
+  if (invite) payload.insert("roomInvite"_L1, source->chatInvite());
   server->broadcast("GlobalChat", payload.toCborValue().toCbor());
   qInfo() << "[Chat/Global] uid=" << sender->getId()
           << "source=" << (isLobby() ? QStringLiteral("Lobby")

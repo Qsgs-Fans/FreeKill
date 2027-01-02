@@ -53,6 +53,15 @@ class Room : public RoomBase {
   bool isOutdated();
 
   bool isStarted() const;
+  QCborMap chatInvite();
+  bool acceptsChatInvite(int serial, ServerPlayer *player);
+
+ private:
+  void updateChatInvite();
+  int chatInviteSerial = 0;
+  bool chatInviteOpen = false;
+
+ public:
   // ====================================}
 
   // 向所有Player和observer广播某个消息
