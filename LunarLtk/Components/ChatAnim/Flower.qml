@@ -15,8 +15,9 @@ Item {
   Image {
     id: egg
     source: SkinBank.pixAnimDir + "/flower/egg"
-    x: start.x - width / 2
-    y: start.y - height / 2
+    property real flight: 0
+    x: start.x + (end.x - start.x) * flight - width / 2
+    y: start.y + (end.y - start.y) * flight - height / 2
     scale: 0.7
     rotation: Math.atan(Math.abs(end.y - start.y) / Math.abs(end.x - start.x))
       / Math.PI * 180 + 90 * (end.x > start.x ? 1 : -1)
@@ -34,6 +35,9 @@ Item {
 
   Image {
     id: star
+    property point offset: Qt.point(-25, -35)
+    x: end.x + offset.x
+    y: end.y + offset.y
     opacity: 0
     source: SkinBank.pixAnimDir + "/flower/star"
     scale: 0.7
@@ -55,17 +59,11 @@ Item {
         duration: 360
       }
 
-      PropertyAnimation {
+      NumberAnimation {
         target: egg
-        property: "x"
-        to: end.x - egg.width / 2
-        duration: 360
-      }
-
-      PropertyAnimation {
-        target: egg
-        property: "y"
-        to: end.y - egg.height / 2
+        property: "flight"
+        from: 0
+        to: 1
         duration: 360
       }
 
@@ -93,13 +91,6 @@ Item {
           loops: 2
         }
 
-        ScriptAction {
-          script: {
-            star.x = end.x - 25;
-            star.y = end.y - 35;
-          }
-        }
-
         SequentialAnimation {
           PropertyAnimation {
             target: star
@@ -118,10 +109,7 @@ Item {
           }
 
           ScriptAction {
-            script: {
-              star.x = end.x - 10;
-              star.y = end.y - 20;
-            }
+            script: star.offset = Qt.point(-10, -20)
           }
         }
 

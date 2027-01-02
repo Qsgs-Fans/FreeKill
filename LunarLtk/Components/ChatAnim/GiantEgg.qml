@@ -15,8 +15,9 @@ Item {
   Image {
     id: egg
     source: SkinBank.pixAnimDir + "/egg/egg"
-    x: start.x - width / 2
-    y: start.y - height / 2
+    property real flight: 0
+    x: start.x + (end.x - start.x) * flight - width / 2
+    y: start.y + (end.y - start.y) * flight - height / 2
     scale: 2.1
     opacity: 0
   }
@@ -58,17 +59,11 @@ Item {
         duration: 500
       }
 
-      PropertyAnimation {
+      NumberAnimation {
         target: egg
-        property: "x"
-        to: end.x - egg.width / 2
-        duration: 500
-      }
-
-      PropertyAnimation {
-        target: egg
-        property: "y"
-        to: end.y - egg.height / 2
+        property: "flight"
+        from: 0
+        to: 1
         duration: 500
       }
 

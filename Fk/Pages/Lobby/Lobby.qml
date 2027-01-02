@@ -599,7 +599,10 @@ W.PageBase {
     x: 16 * uiScale
     y: parent.height - height - (lobbyBottomBar.height + 12) * uiScale
     padding: 0
-    onAboutToShow: if (!guide.visible && !lobbyChat.globalChannel) root.unreadChat = false
+    onAboutToShow: {
+      lobbyChannels.globalSelected = false;
+      if (!guide.visible) root.unreadChat = false;
+    }
 
     background: Rectangle {
       color: Config.surfaceColor

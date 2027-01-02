@@ -767,8 +767,6 @@ Item {
       NumberAnimation { property: "position"; duration: 180; easing.type: Easing.InCubic }
     }
 
-    property int rememberedIdx: 1
-    property int loglessRememberedIdx: 0
     property bool loglessMode: false
 
     background: Rectangle { color: Config.surfaceColor }
@@ -971,17 +969,9 @@ Item {
       ClientInstance.notifyServer("Chat", { type: 2, msg: "$@" + kind + ":" + pid });
     }
 
-    onAboutToHide: {
-      if (loglessMode) {
-        loglessRememberedIdx = drawerBar.currentIndex;
-      } else {
-        rememberedIdx = drawerBar.currentIndex;
-      }
-      drawerBar.currentIndex = 0;
-    }
-
     onAboutToShow: {
-      drawerBar.currentIndex = loglessMode ? loglessRememberedIdx : rememberedIdx;
+      roomChannels.globalSelected = false;
+      drawerBar.currentIndex = loglessMode ? 0 : 1;
       playerListModel.clear();
       const ps = Lua.getPlayersAndObservers() || [];
       ps.forEach(p => {
@@ -1006,10 +996,7 @@ Item {
 
   Shortcut {
     sequence: "T"
-    onActivated: {
-      roomDrawer.loglessMode = false;
-      roomDrawer.open();
-    }
+    onActivated: root.openChat()
   }
 
   function canHandleCommand(cmd) {
@@ -1080,9 +1067,20 @@ Item {
           }
           // 旁观者可能刚离开，或当前场景没有对应立绘。
           if (!fromItem || !toItem) return true;
-          const fromPos = room.mapFromItem(fromItem, fromItem.width / 2, fromItem.height / 2);
-          const toPos = room.mapFromItem(toItem, toItem.width / 2, toItem.height / 2);
+          // 武将框还包含左侧状态栏。等待席、旁观席等没有立绘的目标仍取控件中心。
+          const center = item => room.mapFromItem(item, item.width / 2, item.height / 2);
+          const fromPos = center(fromItem.photoMask ?? fromItem);
+          const portrait = toItem.photoMask;
+          const toPos = center(portrait ?? toItem);
           const egg = component.createObject(room, { start: fromPos, end: toPos });
+          if (portrait) {
+            egg.end = Qt.binding(() => {
+              if (!toItem || !portrait) return toPos;
+              // mapFromItem 不会自动跟踪换座或调整窗口时的位移动画。
+              const deps = [toItem.x, toItem.y, toItem.scale, portrait.x, portrait.y];
+              return center(portrait);
+            });
+          }
           egg.finished.connect(() => egg.destroy());
           egg.running = true;
           return true;
@@ -1227,8 +1225,6 @@ Item {
 
   function openChat() {
     roomDrawer.loglessMode = gameContent?.objectName === "WaitingRoom";
-    if (!roomDrawer.loglessMode) roomDrawer.rememberedIdx = 1;
-    else roomDrawer.loglessRememberedIdx = 0;
     roomDrawer.open();
   }
 
