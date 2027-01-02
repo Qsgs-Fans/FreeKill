@@ -86,8 +86,8 @@ public:
 
   void broadcast(const QByteArray &command, const QByteArray &jsonData);
   void sendEarlyPacket(ClientSocket *client, const QByteArray &type, const QByteArray &msg);
-  void createNewPlayer(ClientSocket *client, const QString &name, const QString &avatar, int id, const QString &uuid_str);
-  void setupPlayer(ServerPlayer *player, bool all_info = true);
+  void createNewPlayer(ClientSocket *client, const QString &name, const QString &avatar, int id, const QString &uuid_str, bool newAccount);
+  void setupPlayer(ServerPlayer *player, bool all_info = true, bool newAccount = false);
   bool isListening;
 
   QJsonValue getConfig(const QString &command);

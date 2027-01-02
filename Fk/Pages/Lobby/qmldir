@@ -1,6 +1,7 @@
 module Fk.Pages.Lobby
 
 Lobby 1.0 Lobby.qml
+LobbyGuide 1.0 LobbyGuide.qml
 
 # 弹窗：筛选
 FilterRoom 1.0 FilterRoom.qml

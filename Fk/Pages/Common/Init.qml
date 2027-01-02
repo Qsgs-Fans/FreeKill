@@ -398,7 +398,11 @@ W.PageBase {
   function enterLobby(sender, data) {
     Config.lastLoginServer = Config.serverAddr;
     App.backToStart(true);
-    App.enterNewPage(Qt.createComponent("Fk.Pages.Lobby", "Lobby"));
+    const guide = Mediator.newAccountGuidePending && Cpp.quickStartMode === "";
+    Mediator.newAccountGuidePending = false;
+    App.enterNewPage(Qt.createComponent("Fk.Pages.Lobby", "Lobby"), {
+      openGuideOnLogin: guide,
+    });
     App.setBusy(false);
     if (Cpp.quickStartMode !== "") {
       quickStartTimer.start();

@@ -4,6 +4,8 @@ import QtQuick
 Item {
   id: root
 
+  property bool newAccountGuidePending: false
+
   signal commandGot(variant sender, string command, variant data)
 
   Connections {
@@ -76,10 +78,12 @@ Item {
     }
     // Entering the lobby also clears old pages, while retaining the authenticated session.
     if (command === "BackToStart" && !(data && data.preserveSession === true)) {
+      newAccountGuidePending = false;
       GlobalChat.reset();
       Config.resetGeneralUpdates(0);
       RoomInvites.reset();
     } else if (command === "Setup") {
+      newAccountGuidePending = false;
       const accountId = Math.floor(data[0] || 0);
       // A seated/observing transition also sends Setup for the same account.
       if (accountId > 0 && RoomInvites.accountId > 0 && RoomInvites.accountId !== accountId) {
@@ -94,6 +98,8 @@ Item {
       RoomInvites.reset();
       RoomInvites.accountId = accountId;
       const features = JSON.parse(JSON.stringify(data[2] || []));
+      // 旧协议的第四项表示能否修改房间，仅新版功能数组后才有新账号标记。
+      newAccountGuidePending = !!data[2] && Array.isArray(features) && data[3] === true;
       GlobalChat.supported = Array.isArray(features) && features.includes("GlobalChat");
       RoomInvites.supported = Array.isArray(features) && features.includes("RoomInvitations");
     } else if (command.startsWith("RoomInvite") || command === "RoomInvitation" || command === "RoomInvitationClosed") {

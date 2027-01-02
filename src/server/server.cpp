@@ -207,7 +207,7 @@ void Server::sendEarlyPacket(ClientSocket *client, const QByteArray &type, const
   client->send(body.toCborValue().toCbor());
 }
 
-void Server::createNewPlayer(ClientSocket *client, const QString &name, const QString &avatar, int id, const QString &uuid_str) {
+void Server::createNewPlayer(ClientSocket *client, const QString &name, const QString &avatar, int id, const QString &uuid_str, bool newAccount) {
   // create new ServerPlayer and setup
   ServerPlayer *player = new ServerPlayer(lobby());
   player->setSocket(client);
@@ -222,7 +222,7 @@ void Server::createNewPlayer(ClientSocket *client, const QString &name, const QS
   }
   addPlayer(player);
 
-  setupPlayer(player);
+  setupPlayer(player, true, newAccount);
 
   auto result = db->select(QString("SELECT totalGameTime FROM usergameinfo WHERE id=%1;").arg(id));
   auto time = result[0]["totalGameTime"].toInt();
@@ -232,7 +232,7 @@ void Server::createNewPlayer(ClientSocket *client, const QString &name, const QS
   lobby()->addPlayer(player);
 }
 
-void Server::setupPlayer(ServerPlayer *player, bool all_info) {
+void Server::setupPlayer(ServerPlayer *player, bool all_info, bool newAccount) {
   // tell the lobby player's basic property
   QCborArray arr;
   arr << player->getId();
@@ -247,6 +247,7 @@ void Server::setupPlayer(ServerPlayer *player, bool all_info) {
       QCborValue::fromJsonValue(getConfig("hiddenPacks")),
       // FIXME: 摆烂！懒得管本体这边的server配置了等后人加强
       QCborValue::fromVariant(QStringList { "AddRobot", "ChangeRoom", "GlobalChat" }),
+      newAccount,
     }.toCborValue().toCbor());
   }
 }

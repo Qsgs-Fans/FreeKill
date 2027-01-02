@@ -24,8 +24,8 @@ private:
   bool checkVersion();
   bool checkIfUuidNotBanned();
   bool checkMd5();
-  QMap<QString, QString> checkPassword();
-  QMap<QString, QString> queryUserInfo(const QByteArray &decrypted_pw);
+  QMap<QString, QString> checkPassword(bool &newAccount);
+  QMap<QString, QString> queryUserInfo(const QByteArray &decrypted_pw, bool &newAccount);
 
   void updateUserLoginData(int id);
 };

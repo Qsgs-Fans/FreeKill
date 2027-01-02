@@ -84,12 +84,13 @@ void AuthManager::processNewConnection(const QCborArray &arr) {
   CHK(checkIfUuidNotBanned());
   CHK(checkMd5());
 
-  auto obj = checkPassword();
+  bool newAccount = false;
+  auto obj = checkPassword(newAccount);
   if (obj.isEmpty()) return;
 
   int id = obj["id"].toInt();
   updateUserLoginData(id);
-  ServerInstance->createNewPlayer(client, p_ptr->name, obj["avatar"], id, p_ptr->uuid);
+  ServerInstance->createNewPlayer(client, p_ptr->name, obj["avatar"], id, p_ptr->uuid, newAccount);
 }
 
 #undef CHK
@@ -183,7 +184,7 @@ bool AuthManager::checkMd5() {
   return true;
 }
 
-QMap<QString, QString> AuthManager::queryUserInfo(const QByteArray &password) {
+QMap<QString, QString> AuthManager::queryUserInfo(const QByteArray &password, bool &newAccount) {
   auto &db = ServerInstance->database();
   auto pw = password;
   auto sql_find = QStringLiteral("SELECT * FROM userinfo WHERE name='%1';")
@@ -214,11 +215,12 @@ avatar,lastLoginIp,banned) VALUES ('%1','%2','%3','%4','%5',%6);")
 
     auto info_update = QString("INSERT INTO usergameinfo (id, registerTime) VALUES (%1, %2);").arg(obj["id"].toInt()).arg(QDateTime::currentSecsSinceEpoch());
     db.exec(info_update);
+    newAccount = true;
   }
   return result[0];
 }
 
-QMap<QString, QString> AuthManager::checkPassword() {
+QMap<QString, QString> AuthManager::checkPassword(bool &newAccount) {
   auto client = p_ptr->client;
   auto name = p_ptr->name;
   auto password = p_ptr->password;
@@ -261,7 +263,7 @@ QMap<QString, QString> AuthManager::checkPassword() {
     goto FAIL;
   }
 
-  obj = queryUserInfo(decrypted_pw);
+  obj = queryUserInfo(decrypted_pw, newAccount);
   if (obj.isEmpty()) {
     error_msg = "cannot register more new users on this device";
     goto FAIL;

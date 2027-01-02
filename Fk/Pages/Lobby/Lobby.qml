@@ -24,7 +24,18 @@ W.PageBase {
   property bool filtering: false
   property bool unreadChat: false
   property bool moreManageMode: false
+  property bool openGuideOnLogin: false
+  property bool showNotesAfterClose: false
+
+  function startLoginGuide() {
+    if (!openGuideOnLogin || root.StackView.status !== StackView.Active) return;
+    openGuideOnLogin = false;
+    guide.startAll();
+  }
+
   property bool barsHidden: false
+  StackView.onActivated: startLoginGuide()
+  StackView.onDeactivating: guide.close()
   property bool _bulletinLinkTapped: false
   property double _lastBarToggleMs: 0
   clip: true
@@ -293,6 +304,7 @@ W.PageBase {
       W.MButton {
         size: "sm"
         variant: "ghost"
+        id: refreshButton
         iconName: "refresh"
         text: "刷新"
         trailingHint: String(roomModel.count)
@@ -307,6 +319,7 @@ W.PageBase {
       W.MButton {
         size: "sm"
         variant: "ghost"
+        id: filterButton
         iconName: "filter"
         text: Lua.tr("Filter")
         onClicked: filterDrawer.open()
@@ -315,6 +328,7 @@ W.PageBase {
       W.MButton {
         size: "sm"
         variant: "gold"
+        id: createButton
         iconName: "plus"
         text: Lua.tr("Create Room")
         onClicked: root.openCreateRoomDialog()
@@ -585,7 +599,7 @@ W.PageBase {
     x: 16 * uiScale
     y: parent.height - height - (lobbyBottomBar.height + 12) * uiScale
     padding: 0
-    onAboutToShow: if (!lobbyChat.globalChannel) root.unreadChat = false
+    onAboutToShow: if (!guide.visible && !lobbyChat.globalChannel) root.unreadChat = false
 
     background: Rectangle {
       color: Config.surfaceColor
@@ -663,8 +677,8 @@ W.PageBase {
         ChatBox {
           id: lobbyChat
           globalChannel: GlobalChat.available && lobbyChannels.globalSelected
-          channelActive: chatPanel.visible
-          onGlobalChannelChanged: if (!globalChannel && chatPanel.visible) root.unreadChat = false
+          channelActive: chatPanel.visible && !guide.visible
+          onGlobalChannelChanged: if (!globalChannel && channelActive) root.unreadChat = false
           Layout.fillWidth: true
           Layout.fillHeight: true
           isLobby: true
@@ -802,6 +816,7 @@ W.PageBase {
       W.MButton {
         size: "sm"
         variant: "ghost"
+        id: moreButton
         iconName: "more"
         text: "更多"
         showDot: Config.hasGeneralUpdates && !Config.preferredButtons.includes("Generals Overview")
@@ -838,7 +853,12 @@ W.PageBase {
     subtitle: root.moreManageMode ? "点击条目固定或取消" : ""
     hasFooter: true
 
-    onClosed: root.moreManageMode = false
+    onClosed: {
+      root.moreManageMode = false;
+      if (root.showNotesAfterClose && root.StackView.status === StackView.Active)
+        guide.showNotes();
+      root.showNotesAfterClose = false;
+    }
 
     ListView {
       id: morePagesListView
@@ -982,14 +1002,18 @@ W.PageBase {
     }
 
     footerData: [
-      Text {
-        Layout.fillWidth: true
-        text: "常用入口可固定到底栏，方便随时打开"
-        color: Config.surfaceFaintTextColor
-        font.family: Config.fontBody
-        font.pixelSize: 11
-        wrapMode: Text.WordWrap
+      W.MButton {
+        id: notesButton
+        size: "sm"
+        variant: "tonal"
+        iconName: "book"
+        text: "新手引导"
+        onClicked: {
+          root.showNotesAfterClose = true;
+          morePagesDrawer.close();
+        }
       },
+      Item { Layout.fillWidth: true },
       W.MButton {
         size: "sm"
         variant: root.moreManageMode ? "gold" : "default"
@@ -997,6 +1021,37 @@ W.PageBase {
         text: root.moreManageMode ? "完成" : "固定"
         onClicked: root.moreManageMode = !root.moreManageMode
       }
+    ]
+  }
+
+  LobbyGuide {
+    id: guide
+    wallpaper: root.wallpaperBlurSource
+    topics: [
+      { title: "查找房间", icon: "home", note: "房间人数显示为已入座人数和总座位数，旁观不占座。", steps: [
+        { target: refreshButton, text: "点击高亮区域或「下一步」继续。刷新按钮旁的数字是当前房间数。" },
+        { target: roomList.count ? roomList : emptyMessage.parent, roomCard: roomList.count > 0,
+          text: roomList.count ? "看人数就能知道有没有空位。点「进入」入座，也可以点「旁观」先看看。" :
+                                 "现在没有可显示的房间。可以换一组筛选条件，或自己创建房间。" }
+      ] },
+      { title: "筛选房间", icon: "filter", note: "输入房间号找朋友，或只看指定玩法中有空位的房间。", steps: [
+        { target: filterButton, text: "想和朋友会合？点击高亮的「筛选」，看看在哪里输入房间号。" },
+        { preview: filterDrawer, text: "输入房间号，或选好玩法和人数条件，再点「确定」。想看全部房间时先清空条件。" }
+      ] },
+      { title: "创建房间", icon: "plus", note: "选好玩法和人数，建房后把房间号发给朋友。", steps: [
+        { target: createButton, text: "点「创建房间」选择玩法和人数。建好后，把房间号发给朋友，或添加机器人一起玩。" }
+      ] },
+      { title: "大厅聊天", icon: "chat", note: "左下角可以找队友。聊天按钮上的红点表示有新消息。", steps: [
+        { target: chatEntryCapsule, text: "点左下角的「大厅聊天」，看看大家在聊什么。" },
+        { preview: chatPanel, text: GlobalChat.available ? "「大厅」发给大厅里的玩家。「全服」也能发给房间里的玩家，每 15 秒可发一条。" : "在底部输入消息，点发送和大厅里的玩家交流。右上角可以收起聊天框。" }
+      ] },
+      { title: "查看公告", icon: "info", note: "服务器公告里可以查维护通知和版本更新。", steps: [
+        { target: serverInfoLayout, text: "大厅右侧是服务器公告和版本更新，向下滑动可以查看完整内容。" }
+      ] },
+      { title: "更多功能", icon: "more", note: "点「固定」后选择图鉴或录像，下次从底栏直接打开。", steps: [
+        { target: moreButton, text: "点右下角的「更多」，找到武将、卡牌、玩法、录像和个人设置。" },
+        { preview: morePagesDrawer, text: "点「固定」可以调整底栏快捷入口。以后想单独练习某项功能，在这里打开「新手引导」即可。" }
+      ] }
     ]
   }
 
@@ -1059,7 +1114,7 @@ W.PageBase {
       `<img src="${Cpp.path}/image/emoji/$1.png" height="24" width="24" />`);
     raw.msg = raw.msg.replace(/\{emoji([0-9]+)\}/g,
       `<img src="${Cpp.path}/image/emoji/$1.png" height="24" width="24" />`);
-    if (!chatPanel.visible || lobbyChat.globalChannel) root.unreadChat = true;
+    if (!lobbyChat.channelActive || lobbyChat.globalChannel) root.unreadChat = true;
     lobbyChat.append(msg);
     danmu.sendLog("<b>" + raw.userName + "</b>: " + raw.msg);
   }
@@ -1249,6 +1304,6 @@ W.PageBase {
 
     Config.observing = false;
     Config.replaying = false;
-    App.showToast(Lua.tr("$WelcomeToLobby"));
+    if (!openGuideOnLogin) App.showToast(Lua.tr("$WelcomeToLobby"));
   }
 }

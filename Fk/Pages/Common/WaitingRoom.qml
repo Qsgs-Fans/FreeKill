@@ -660,23 +660,30 @@ W.PageBase {
         }
 
         Rectangle {
-          visible: !roomScene.isRoomObserver && roomScene.humanSeats > 1
+          visible: !roomScene.isRoomObserver
           Layout.fillWidth: true
           height: 1
           color: Config.outlineVariantColor
         }
 
         Item {
-          visible: !roomScene.isRoomObserver && roomScene.humanSeats > 1
+          visible: !roomScene.isRoomObserver
           Layout.fillWidth: true
-          Layout.preferredHeight: Config.touchUi ? Config.touchHeight + 10 : 46
+          Layout.minimumHeight: observeButton.implicitHeight + 12
 
           W.MButton {
+            id: observeButton
             anchors.centerIn: parent
             size: "sm"
             iconName: "eye"
             text: "转为旁观"
-            onClicked: Cpp.notifyServer("SwitchToObserver", "")
+            onClicked: {
+              if (roomScene.isOwner && roomScene.humanSeats < 2) {
+                App.showToast("需要另一名真人玩家入座接任房主，才能转为旁观");
+                return;
+              }
+              Cpp.notifyServer("SwitchToObserver", "");
+            }
           }
         }
       }
